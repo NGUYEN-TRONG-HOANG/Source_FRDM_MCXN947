@@ -1,0 +1,307 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "npu_models.h"
+
+#include "cpu_add_requant_i8.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+
+/*
+ * Buffer reuse plan:
+ *
+ * g_p1_or_p3:
+ *   - first stores p1
+ *   - after ADD12, p1 is no longer needed
+ *   - reused to store p3
+ *
+ * g_add:
+ *   - first stores add12
+ *   - then reused in-place to store add123
+ *
+ * g_w72:
+ *   - used for Stage3 s32
+ *   - reused for seg08 output
+ *
+ * g_w96_red:
+ *   - used for seg09/seg10/seg11 96-channel tensors
+ *   - after G04, reused to store red
+ */
+static int8_t g_p1_or_p3[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_p2[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_add[TENSOR_16x20x72_BYTES] ALIGN_16;
+
+static int8_t g_w72[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_w96_red[TENSOR_16x20x96_BYTES] ALIGN_16;
+
+static void clear_all_buffers(void)
+{
+    memset(g_s21, 0, sizeof(g_s21));
+    memset(g_p1_or_p3, 0, sizeof(g_p1_or_p3));
+    memset(g_p2, 0, sizeof(g_p2));
+    memset(g_add, 0, sizeof(g_add));
+    memset(g_w72, 0, sizeof(g_w72));
+    memset(g_w96_red, 0, sizeof(g_w96_red));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================================\r\n");
+    PRINTF("TEST TO RED: low RAM buffer reuse\r\n");
+    PRINTF("G00 + Stage3 + G02 + ADD12 + Stage4 + G04 + ADD123 + G05\r\n");
+    PRINTF("====================================================\r\n");
+
+    clear_all_buffers();
+
+    print_i8_stats("s21_dummy", g_s21, S21_BYTES);
+
+    int ret = npu_invoke_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] npu_invoke_init failed %d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * 1. G00: s21 -> p1
+     */
+    ret = invoke_npu_model(&NPU_G00,
+                           g_s21,
+                           g_p1_or_p3,
+                           sizeof(g_p1_or_p3));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G00 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("p1", g_p1_or_p3, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 2. Stage3:
+     * s21 -> seg01 -> seg02 -> seg03 -> seg04 -> seg05 -> seg06 -> s32
+     *
+     * We use g_w72 in-place after seg01 because invoke_npu_model()
+     * copies input into the model tensor before writing output back.
+     */
+    ret = invoke_npu_model(&NPU_SEG01,
+                           g_s21,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG01 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG02,
+                           g_w72,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG02 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG03,
+                           g_w72,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG03 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG04,
+                           g_w72,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG04 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG05,
+                           g_w72,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG05 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG06,
+                           g_w72,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG06 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * s32 is now in g_w72.
+     */
+    print_i8_stats("s32", g_w72, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 3. G02: s32 -> p2
+     */
+    ret = invoke_npu_model(&NPU_G02,
+                           g_w72,
+                           g_p2,
+                           sizeof(g_p2));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G02 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("p2", g_p2, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 4. CPU ADD12: p1 + p2 -> add12
+     */
+    cpu_add_requant_i8(g_p1_or_p3,
+                       g_p2,
+                       g_add,
+                       TENSOR_16x20x72_BYTES,
+                       &QPARAMS_ADD12);
+
+    print_i8_stats("add12", g_add, TENSOR_16x20x72_BYTES);
+
+    /*
+     * p1 is no longer needed from here.
+     * g_p1_or_p3 will be reused for p3.
+     */
+
+    /*
+     * 5. Stage4:
+     * s32 -> seg08 -> seg09 -> seg10 -> seg11 -> s41
+     *
+     * seg08 output = 72ch -> g_w72
+     * seg09 output = 96ch -> g_w96_red
+     * seg10/seg11 likely stay 96ch -> in-place in g_w96_red
+     */
+    ret = invoke_npu_model(&NPU_SEG08,
+                           g_w72,
+                           g_w72,
+                           sizeof(g_w72));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG08 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG09,
+                           g_w72,
+                           g_w96_red,
+                           sizeof(g_w96_red));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG09 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG10,
+                           g_w96_red,
+                           g_w96_red,
+                           sizeof(g_w96_red));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG10 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG11,
+                           g_w96_red,
+                           g_w96_red,
+                           sizeof(g_w96_red));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG11 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * s41 is now in g_w96_red.
+     */
+    print_i8_stats("s41_capacity96", g_w96_red, TENSOR_16x20x96_BYTES);
+
+    /*
+     * 6. G04: s41 -> p3
+     * Reuse g_p1_or_p3 for p3.
+     */
+    ret = invoke_npu_model(&NPU_G04,
+                           g_w96_red,
+                           g_p1_or_p3,
+                           sizeof(g_p1_or_p3));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G04 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("p3", g_p1_or_p3, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 7. CPU ADD123:
+     * add12 + p3 -> add123
+     *
+     * In-place output into g_add.
+     */
+    cpu_add_requant_i8(g_add,
+                       g_p1_or_p3,
+                       g_add,
+                       TENSOR_16x20x72_BYTES,
+                       &QPARAMS_ADD123);
+
+    print_i8_stats("add123", g_add, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 8. G05: add123 -> red
+     *
+     * Reuse g_w96_red for red, because s41 is no longer needed.
+     */
+    ret = invoke_npu_model(&NPU_G05,
+                           g_add,
+                           g_w96_red,
+                           sizeof(g_w96_red));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G05 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("red_capacity96", g_w96_red, TENSOR_16x20x96_BYTES);
+
+    PRINTF("[MAIN][OK] Test to RED finished\r\n");
+
+    while (1) {}
+}

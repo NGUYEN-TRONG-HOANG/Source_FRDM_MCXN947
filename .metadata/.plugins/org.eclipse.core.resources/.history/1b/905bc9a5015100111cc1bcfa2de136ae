@@ -1,0 +1,188 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "npu_models.h"
+
+#include "cpu_add_requant_i8.h"
+#include "cpu_add_qparams.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+
+static int8_t g_p1[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_p2[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_add12[TENSOR_16x20x72_BYTES] ALIGN_16;
+
+/*
+ * Work buffers:
+ * Dùng 96-channel capacity cho an toàn khi bring-up.
+ */
+static int8_t g_w0[TENSOR_16x20x96_BYTES] ALIGN_16;
+static int8_t g_w1[TENSOR_16x20x96_BYTES] ALIGN_16;
+
+static void fill_dummy_s21(void)
+{
+    memset(g_s21, 0, sizeof(g_s21));
+    memset(g_p1, 0, sizeof(g_p1));
+    memset(g_p2, 0, sizeof(g_p2));
+    memset(g_add12, 0, sizeof(g_add12));
+    memset(g_w0, 0, sizeof(g_w0));
+    memset(g_w1, 0, sizeof(g_w1));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("TEST G00 + STAGE3 + G02 + ADD12\r\n");
+    PRINTF("====================================\r\n");
+
+    fill_dummy_s21();
+
+    print_i8_stats("s21_dummy", g_s21, S21_BYTES);
+
+    int ret = npu_invoke_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] npu_invoke_init failed %d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * 1. G00: s21 -> p1
+     */
+    ret = invoke_npu_model(&NPU_G00,
+                           g_s21,
+                           g_p1,
+                           sizeof(g_p1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G00 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("p1", g_p1, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 2. Stage3:
+     * s21 -> seg01 -> seg02 -> seg03 -> seg04 -> seg05 -> seg06 -> s32
+     */
+    ret = invoke_npu_model(&NPU_SEG01,
+                           g_s21,
+                           g_w0,
+                           sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG01 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG02,
+                           g_w0,
+                           g_w1,
+                           sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG02 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG03,
+                           g_w1,
+                           g_w0,
+                           sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG03 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG04,
+                           g_w0,
+                           g_w1,
+                           sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG04 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG05,
+                           g_w1,
+                           g_w0,
+                           sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG05 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG06,
+                           g_w0,
+                           g_w1,
+                           sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG06 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * Sau SEG06:
+     * s32 nằm trong g_w1.
+     */
+    print_i8_stats("s32", g_w1, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 3. G02: s32 -> p2
+     */
+    ret = invoke_npu_model(&NPU_G02,
+                           g_w1,
+                           g_p2,
+                           sizeof(g_p2));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G02 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("p2", g_p2, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 4. CPU ADD12:
+     * p1 + p2 -> add12
+     *
+     * Nếu cpu_add_qparams.h của bạn dùng tên khác QPARAMS_ADD12,
+     * sửa dòng &QPARAMS_ADD12 thành đúng tên trong file đó.
+     */
+    cpu_add_requant_i8(g_p1,
+                       g_p2,
+                       g_add12,
+                       TENSOR_16x20x72_BYTES,
+                       &QPARAMS_ADD12);
+
+    print_i8_stats("add12", g_add12, TENSOR_16x20x72_BYTES);
+
+    PRINTF("[MAIN][OK] G00 + Stage3 + G02 + ADD12 finished\r\n");
+
+    while (1) {}
+}

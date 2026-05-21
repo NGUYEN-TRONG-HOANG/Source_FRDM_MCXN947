@@ -1,0 +1,20 @@
+source/hybrid_prefix.o source/hybrid_prefix.d: \
+ ../source/hybrid_prefix.cpp \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\source\mcux_config.h \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\source\mcuxsdk_version.h \
+ ../source/hybrid_prefix.h ../source/hybrid_config.h \
+ ../source/hybrid_debug.h ../source/npu_invoke.h \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\eiq\tensorflow-lite/tensorflow/lite/core/c/common.h \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\eiq\tensorflow-lite/tensorflow/lite/core/c/c_api_types.h \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\eiq\tensorflow-lite/tensorflow/compiler/mlir/lite/core/c/tflite_types.h \
+ ../source/npu_models.h
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\source\mcux_config.h:
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\source\mcuxsdk_version.h:
+../source/hybrid_prefix.h:
+../source/hybrid_config.h:
+../source/hybrid_debug.h:
+../source/npu_invoke.h:
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\eiq\tensorflow-lite/tensorflow/lite/core/c/common.h:
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\eiq\tensorflow-lite/tensorflow/lite/core/c/c_api_types.h:
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0\eiq\tensorflow-lite/tensorflow/compiler/mlir/lite/core/c/tflite_types.h:
+../source/npu_models.h:

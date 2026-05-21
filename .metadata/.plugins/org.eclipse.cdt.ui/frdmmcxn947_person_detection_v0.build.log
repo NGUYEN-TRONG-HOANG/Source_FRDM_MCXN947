@@ -1,0 +1,18 @@
+11:20:29 **** Clean-only build of configuration Debug for project frdmmcxn947_person_detection_v0 ****
+make -r -j8 clean 
+rm -rf ./utilities/fsl_assert.d ./utilities/fsl_assert.o ./utilities/fsl_debug_console.d ./utilities/fsl_debug_console.o ./utilities/fsl_memcpy.o ./utilities/fsl_str.d ./utilities/fsl_str.o
+rm -rf ./startup/boot_multicore_slave.d ./startup/boot_multicore_slave.o ./startup/startup_mcxn947_cm33_core0.d ./startup/startup_mcxn947_cm33_core0.o
+rm -rf ./source/image/image_decode_raw.d ./source/image/image_decode_raw.o ./source/image/image_load.d ./source/image/image_load.o
+rm -rf ./source/EZH_Camera.d ./source/EZH_Camera.o ./source/demo_info.d ./source/demo_info.o ./source/display.d ./source/display.o ./source/fsl_os_abstraction_bm.d ./source/fsl_os_abstraction_bm.o ./source/get_top_n.d ./source/get_top_n.o ./source/main.d ./source/main.o ./source/model.d ./source/model.o ./source/model_data.o ./source/model_ops_npu.d ./source/model_ops_npu.o ./source/output_postproc.d ./source/output_postproc.o ./source/ov7670.d ./source/ov7670.o ./source/person_det.d ./source/person_det.o ./source/persondet_post_processing.d ./source/persondet_post_processing.o ./source/semihost_hardfault.d ./source/semihost_hardfault.o ./source/timer.d ./source/timer.o ./source/usb_device_cdc_acm.d ./source/usb_device_cdc_acm.o ./source/usb_device_ch9.d ./source/usb_device_ch9.o ./source/usb_device_class.d ./source/usb_device_class.o ./source/usb_device_dci.d ./source/usb_device_dci.o ./source/usb_device_descriptor.d ./source/usb_device_descriptor.o ./source/usb_device_ehci.d ./source/usb_device_ehci.o ./source/usb_device_khci.d ./source/usb_device_khci.o ./source/usb_phy.d ./source/usb_phy.o ./source/usb_video_stream.d ./source/usb_video_stream.o ./source/virtual_com.d ./source/virtual_com.o
+rm -rf ./eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.d ./eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.o
+rm -rf ./eiq/tensorflow-lite/tensorflow/lite/micro/debug_log.d ./eiq/tensorflow-lite/tensorflow/lite/micro/debug_log.o
+rm -rf ./drivers/fsl_clock.d ./drivers/fsl_clock.o ./drivers/fsl_common.d ./drivers/fsl_common.o ./drivers/fsl_common_arm.d ./drivers/fsl_common_arm.o ./drivers/fsl_edma.d ./drivers/fsl_edma.o ./drivers/fsl_edma_soc.d ./drivers/fsl_edma_soc.o ./drivers/fsl_flexio.d ./drivers/fsl_flexio.o ./drivers/fsl_flexio_mculcd.d ./drivers/fsl_flexio_mculcd.o ./drivers/fsl_flexio_mculcd_edma.d ./drivers/fsl_flexio_mculcd_edma.o ./drivers/fsl_gpio.d ./drivers/fsl_gpio.o ./drivers/fsl_inputmux.d ./drivers/fsl_inputmux.o ./drivers/fsl_lpflexcomm.d ./drivers/fsl_lpflexcomm.o ./drivers/fsl_lpi2c.d ./drivers/fsl_lpi2c.o ./drivers/fsl_lpuart.d ./drivers/fsl_lpuart.o ./drivers/fsl_reset.d ./drivers/fsl_reset.o ./drivers/fsl_smartdma.d ./drivers/fsl_smartdma.o ./drivers/fsl_spc.d ./drivers/fsl_spc.o
+rm -rf ./device/system_MCXN947_cm33_core0.d ./device/system_MCXN947_cm33_core0.o
+rm -rf ./component/uart/fsl_adapter_lpuart.d ./component/uart/fsl_adapter_lpuart.o
+rm -rf ./component/lists/fsl_component_generic_list.d ./component/lists/fsl_component_generic_list.o
+rm -rf ./board/board.d ./board/board.o ./board/board_init.d ./board/board_init.o ./board/clock_config.d ./board/clock_config.o ./board/pin_mux.d ./board/pin_mux.o
+rm -rf frdmmcxn947_person_detection_v0.axf
+ 
+
+11:20:29 Build Finished. 0 errors, 0 warnings. (took 199ms)
+

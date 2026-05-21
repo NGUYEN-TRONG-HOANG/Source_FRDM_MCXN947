@@ -1,0 +1,49 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "fsl_debug_console.h"
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "test_pipeline.h"
+
+int main(void)
+{
+    /*
+     * Board init.
+     * Với project MCUXpresso/NXP mới thường có BOARD_InitHardware().
+     * Nếu project của bạn không có hàm này, xem phần thay thế bên dưới.
+     */
+    BOARD_InitHardware();
+
+    PRINTF("\r\n");
+    PRINTF("====================================================\r\n");
+    PRINTF("FRDM-MCXN947 Multiple Person Detection Bring-up\r\n");
+    PRINTF("Pipeline: Prefix patch4x4 NPU + Suffix ALL-NPU 35\r\n");
+    PRINTF("Current test: suffix_all_npu_run(s21_ref)\r\n");
+    PRINTF("CPU ADD: disabled, all ADD models run on NPU\r\n");
+    PRINTF("====================================================\r\n");
+
+    PRINTF("[MAIN] Start suffix reference CRC test...\r\n");
+
+    bool ok_suffix = test_suffix_crc_reference();
+
+    if (ok_suffix)
+    {
+        PRINTF("\r\n[MAIN] RESULT: suffix reference PASS\r\n");
+        PRINTF("[MAIN] Next step: enable full prefix4x4 + suffix pipeline.\r\n");
+    }
+    else
+    {
+        PRINTF("\r\n[MAIN] RESULT: suffix reference FAIL\r\n");
+        PRINTF("[MAIN] Check CRC checkpoints: p1, s32, p2, add12, red, sppadd, output_det.\r\n");
+    }
+
+    PRINTF("\r\n[MAIN] Done. Enter infinite loop.\r\n");
+
+    while (1)
+    {
+    }
+}

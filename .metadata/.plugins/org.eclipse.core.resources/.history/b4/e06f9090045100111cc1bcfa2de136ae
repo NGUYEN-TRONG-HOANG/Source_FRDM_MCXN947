@@ -1,0 +1,280 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "npu_models.h"
+
+#include "cpu_add_requant_i8.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+
+/*
+ * Reuse buffers để giảm SRAM:
+ *
+ * g_buf_p1_or_p3:
+ *   - đầu tiên chứa p1
+ *   - sau khi tạo add12 xong, p1 không cần nữa
+ *   - reuse để chứa p3
+ *
+ * g_buf_add:
+ *   - đầu tiên chứa add12
+ *   - sau đó add12 + p3 -> add123 in-place trên chính g_buf_add
+ */
+static int8_t g_buf_p1_or_p3[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_buf_p2[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_buf_add[TENSOR_16x20x72_BYTES] ALIGN_16;
+
+/*
+ * Work buffers cho stage3/stage4.
+ * Dùng 72-channel capacity vì các log hiện tại cho Stage3 đều là [1,16,20,72].
+ * Nếu Stage4 báo output lớn hơn 23040, đổi 2 buffer này về TENSOR_16x20x96_BYTES.
+ */
+static int8_t g_w0[TENSOR_16x20x72_BYTES] ALIGN_16;
+static int8_t g_w1[TENSOR_16x20x72_BYTES] ALIGN_16;
+
+/*
+ * red chưa chắc 72 hay 96 channel, để 96 cho an toàn.
+ */
+static int8_t g_red[TENSOR_16x20x96_BYTES] ALIGN_16;
+
+static void clear_all_buffers(void)
+{
+    memset(g_s21, 0, sizeof(g_s21));
+
+    memset(g_buf_p1_or_p3, 0, sizeof(g_buf_p1_or_p3));
+    memset(g_buf_p2, 0, sizeof(g_buf_p2));
+    memset(g_buf_add, 0, sizeof(g_buf_add));
+
+    memset(g_w0, 0, sizeof(g_w0));
+    memset(g_w1, 0, sizeof(g_w1));
+
+    memset(g_red, 0, sizeof(g_red));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================================\r\n");
+    PRINTF("TEST TO RED: optimized buffer reuse\r\n");
+    PRINTF("G00 + Stage3 + G02 + ADD12 + Stage4 + G04 + ADD123 + G05\r\n");
+    PRINTF("====================================================\r\n");
+
+    clear_all_buffers();
+
+    print_i8_stats("s21_dummy", g_s21, S21_BYTES);
+
+    int ret = npu_invoke_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] npu_invoke_init failed %d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * 1. G00: s21 -> p1
+     * p1 nằm trong g_buf_p1_or_p3.
+     */
+    ret = invoke_npu_model(&NPU_G00,
+                           g_s21,
+                           g_buf_p1_or_p3,
+                           sizeof(g_buf_p1_or_p3));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G00 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+    print_i8_stats("p1", g_buf_p1_or_p3, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 2. Stage3:
+     * s21 -> seg01 -> seg02 -> seg03 -> seg04 -> seg05 -> seg06 -> s32
+     */
+    ret = invoke_npu_model(&NPU_SEG01, g_s21, g_w0, sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG01 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG02, g_w0, g_w1, sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG02 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG03, g_w1, g_w0, sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG03 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG04, g_w0, g_w1, sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG04 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG05, g_w1, g_w0, sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG05 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG06, g_w0, g_w1, sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG06 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * s32 nằm trong g_w1.
+     */
+    print_i8_stats("s32", g_w1, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 3. G02: s32 -> p2
+     * p2 nằm trong g_buf_p2.
+     */
+    ret = invoke_npu_model(&NPU_G02,
+                           g_w1,
+                           g_buf_p2,
+                           sizeof(g_buf_p2));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G02 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+    print_i8_stats("p2", g_buf_p2, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 4. CPU ADD12:
+     * p1 + p2 -> add12
+     * add12 nằm trong g_buf_add.
+     */
+    cpu_add_requant_i8(g_buf_p1_or_p3,
+                       g_buf_p2,
+                       g_buf_add,
+                       TENSOR_16x20x72_BYTES,
+                       &QPARAMS_ADD12);
+    print_i8_stats("add12", g_buf_add, TENSOR_16x20x72_BYTES);
+
+    /*
+     * Từ đây p1 không cần nữa.
+     * g_buf_p1_or_p3 sẽ được reuse để chứa p3.
+     */
+
+    /*
+     * 5. Stage4:
+     * s32 -> seg08 -> seg09 -> seg10 -> seg11 -> s41
+     *
+     * s32 hiện nằm trong g_w1.
+     */
+    ret = invoke_npu_model(&NPU_SEG08, g_w1, g_w0, sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG08 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG09, g_w0, g_w1, sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG09 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG10, g_w1, g_w0, sizeof(g_w0));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG10 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_SEG11, g_w0, g_w1, sizeof(g_w1));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] SEG11 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * s41 nằm trong g_w1.
+     */
+    print_i8_stats("s41", g_w1, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 6. G04: s41 -> p3
+     * Reuse g_buf_p1_or_p3 để chứa p3.
+     */
+    ret = invoke_npu_model(&NPU_G04,
+                           g_w1,
+                           g_buf_p1_or_p3,
+                           sizeof(g_buf_p1_or_p3));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G04 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+    print_i8_stats("p3", g_buf_p1_or_p3, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 7. CPU ADD123:
+     * add12 + p3 -> add123
+     *
+     * In-place:
+     *   input A = g_buf_add
+     *   input B = g_buf_p1_or_p3
+     *   output  = g_buf_add
+     *
+     * An toàn vì mỗi phần tử đọc xong mới ghi lại cùng index.
+     */
+    cpu_add_requant_i8(g_buf_add,
+                       g_buf_p1_or_p3,
+                       g_buf_add,
+                       TENSOR_16x20x72_BYTES,
+                       &QPARAMS_ADD123);
+    print_i8_stats("add123", g_buf_add, TENSOR_16x20x72_BYTES);
+
+    /*
+     * 8. G05: add123 -> red
+     */
+    ret = invoke_npu_model(&NPU_G05,
+                           g_buf_add,
+                           g_red,
+                           sizeof(g_red));
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G05 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("red_capacity96", g_red, TENSOR_16x20x96_BYTES);
+
+    PRINTF("[MAIN][OK] Test to RED finished\r\n");
+
+    while (1) {}
+}

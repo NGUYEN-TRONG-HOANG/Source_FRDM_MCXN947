@@ -1,0 +1,7 @@
+../source/hybrid_suffix.cpp:55:12:int run_npu_checked(const npu_model_t*, const int8_t*, int8_t*, unsigned int, const char*)	8	static
+../source/hybrid_suffix.cpp:74:13:void cpu_add_profiled(const char*, const int8_t*, const int8_t*, int8_t*, unsigned int, const cpu_add_qparams_t*)	32	static
+../source/hybrid_suffix.cpp:107:5:int hybrid_suffix_init()	0	static
+../source/hybrid_suffix.cpp:112:5:int hybrid_suffix_run(const int8_t*, int8_t*)	8	static
+../source/hybrid_suffix.cpp:123:5:int hybrid_suffix_run_inplace(int8_t*, int8_t*)	32	static
+../source/hybrid_suffix.cpp:421:13:const void* hybrid_suffix_get_tmp72_addr()	0	static
+../source/hybrid_suffix.cpp:426:14:unsigned int hybrid_suffix_get_tmp72_size()	0	static

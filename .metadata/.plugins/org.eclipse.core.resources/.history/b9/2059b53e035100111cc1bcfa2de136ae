@@ -1,0 +1,32 @@
+#include "cpu_add_requant_i8.h"
+
+#include <math.h>
+#include <stdint.h>
+#include <stddef.h>
+
+static inline int8_t clamp_i8(int32_t v)
+{
+    if (v > 127)
+        return 127;
+    if (v < -128)
+        return -128;
+    return (int8_t)v;
+}
+
+void cpu_add_requant_i8(const int8_t *a,
+                        const int8_t *b,
+                        int8_t *y,
+                        size_t n,
+                        const cpu_add_qparams_t *q)
+{
+    for (size_t i = 0; i < n; ++i)
+    {
+        const float real_a = ((int32_t)a[i] - q->zero_a) * q->scale_a;
+        const float real_b = ((int32_t)b[i] - q->zero_b) * q->scale_b;
+        const float real_y = real_a + real_b;
+
+        const int32_t qy = (int32_t)lrintf(real_y / q->scale_y + (float)q->zero_y);
+
+        y[i] = clamp_i8(qy);
+    }
+}

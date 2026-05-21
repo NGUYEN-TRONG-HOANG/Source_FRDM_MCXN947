@@ -1,0 +1,75 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "npu_models.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+
+/*
+ * Dùng buffer lớn nhất 96 để đủ chứa mọi output trung gian.
+ * G00 output dự kiến nhỏ hơn hoặc bằng 16x20x96.
+ */
+static int8_t g_out_buf[TENSOR_16x20x96_BYTES] ALIGN_16;
+
+static void fill_dummy_s21(void)
+{
+    /*
+     * Giai đoạn đầu chỉ test Invoke, chưa kiểm tra accuracy.
+     * Sau đó thay bằng s21_ref từ Colab.
+     */
+    memset(g_s21, 0, sizeof(g_s21));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("TEST G00_s21_to_p1 only\r\n");
+    PRINTF("====================================\r\n");
+
+    fill_dummy_s21();
+
+    print_i8_stats("s21_dummy", g_s21, S21_BYTES);
+
+    int ret = npu_invoke_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] npu_invoke_init failed %d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = invoke_npu_model(&NPU_G00,
+                           g_s21,
+                           g_out_buf,
+                           sizeof(g_out_buf));
+
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] G00 failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    PRINTF("[MAIN][OK] G00 test finished\r\n");
+
+    while (1) {}
+}

@@ -1,0 +1,6 @@
+startup/boot_multicore_slave.o startup/boot_multicore_slave.d: \
+ ../startup/boot_multicore_slave.c \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\source\mcux_config.h \
+ D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\source\mcuxsdk_version.h
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\source\mcux_config.h:
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\source\mcuxsdk_version.h:

@@ -1,0 +1,815 @@
+//#include <stdio.h>
+//#include <string.h>
+//#include <stdint.h>
+//
+//#include "board.h"
+//#include "pin_mux.h"
+//#include "clock_config.h"
+//
+//#include "hybrid_config.h"
+//#include "hybrid_prefix.h"
+//#include "hybrid_suffix.h"
+//#include "hybrid_profiler.h"
+//#include "hybrid_debug.h"
+//#include "npu_invoke.h"
+//#include "memory_probe.h"
+//
+//#include "test_image_rgb888.h"
+//
+//#ifndef PRINTF
+//#define PRINTF printf
+//#endif
+//
+//#if defined(__GNUC__)
+//#define ALIGN_16 __attribute__((aligned(16)))
+//#else
+//#define ALIGN_16
+//#endif
+//
+//#ifndef BENCH_WARMUP_RUNS
+//#define BENCH_WARMUP_RUNS 1
+//#endif
+//
+//#ifndef BENCH_RUNS
+//#define BENCH_RUNS 10
+//#endif
+//
+//#ifndef BENCH_PRINT_OUTPUT_STATS
+//#define BENCH_PRINT_OUTPUT_STATS 0
+//#endif
+//
+//static int8_t g_s21[S21_BYTES] ALIGN_16;
+//static int8_t g_output_det[DET_OUT_BYTES] ALIGN_16;
+//
+//static int run_full_pipeline_once(void)
+//{
+//    int ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+//    if (ret != 0)
+//    {
+//        PRINTF("[MAIN][ERR] prefix failed ret=%d\r\n", ret);
+//        return ret;
+//    }
+//
+//    ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+//    if (ret != 0)
+//    {
+//        PRINTF("[MAIN][ERR] suffix failed ret=%d\r\n", ret);
+//        return ret;
+//    }
+//
+//    return 0;
+//}
+//
+//static void print_bytes_kib_line(const char *name, unsigned int bytes)
+//{
+//    unsigned int kib_x100 = (unsigned int)(((uint64_t)bytes * 100ull) / 1024ull);
+//
+//    PRINTF("[REPORT][MEM] %-32s: %u B = %u.%02u KiB\r\n",
+//           name,
+//           bytes,
+//           kib_x100 / 100,
+//           kib_x100 % 100);
+//}
+//
+//static void print_percent_line(const char *name,
+//                               unsigned int numerator,
+//                               unsigned int denominator)
+//{
+//    if (denominator == 0)
+//    {
+//        PRINTF("[REPORT] %-32s: N/A\r\n", name);
+//        return;
+//    }
+//
+//    unsigned int x100 = (unsigned int)(((uint64_t)numerator * 10000ull) /
+//                                       (uint64_t)denominator);
+//
+//    PRINTF("[REPORT] %-32s: %u.%02u%%\r\n",
+//           name,
+//           x100 / 100,
+//           x100 % 100);
+//}
+//
+//static void print_buffer_report(void)
+//{
+//    const unsigned int s21_size = S21_BYTES;
+//    const unsigned int tmp72_size = hybrid_suffix_get_tmp72_size();
+//    const unsigned int out_size = DET_OUT_BYTES;
+//    const unsigned int arena_size = npu_get_arena_size();
+//
+//    const unsigned int external_total = s21_size + tmp72_size + out_size;
+//    const unsigned int peak_live_workspace = 3u * TENSOR_16x20x72_BYTES;
+//    const unsigned int inference_core_total = external_total + arena_size;
+//
+//    PRINTF("\r\n================ BUFFER REPORT ====================\r\n");
+//
+//    PRINTF("[BUF] g_s21 workspace addr : %p\r\n", g_s21);
+//    PRINTF("[BUF] g_s21 workspace size : %u\r\n", s21_size);
+//
+//    PRINTF("[BUF] W0 offset/size       : %u / %u\r\n",
+//           0u,
+//           (unsigned)TENSOR_16x20x72_BYTES);
+//
+//    PRINTF("[BUF] W1 offset/size       : %u / %u\r\n",
+//           (unsigned)TENSOR_16x20x72_BYTES,
+//           (unsigned)TENSOR_16x20x72_BYTES);
+//
+//    PRINTF("[BUF] W96 offset/size      : %u / %u\r\n",
+//           0u,
+//           (unsigned)TENSOR_16x20x96_BYTES);
+//
+//    PRINTF("[BUF] g_tmp72 addr         : %p\r\n",
+//           hybrid_suffix_get_tmp72_addr());
+//    PRINTF("[BUF] g_tmp72 size         : %u\r\n",
+//           tmp72_size);
+//
+//    PRINTF("[BUF] output_det addr      : %p\r\n", g_output_det);
+//    PRINTF("[BUF] output_det size      : %u\r\n", out_size);
+//
+//    PRINTF("[BUF] npu_arena addr       : %p\r\n", npu_get_arena_addr());
+//    PRINTF("[BUF] npu_arena size       : %u\r\n", arena_size);
+//
+//    PRINTF("[BUF] external total       : %u\r\n", external_total);
+//    PRINTF("[BUF] peak live workspace  : %u\r\n", peak_live_workspace);
+//    PRINTF("[BUF] inference core total : %u\r\n", inference_core_total);
+//
+//    PRINTF("==================================================\r\n");
+//}
+//
+//static void print_report_summary(uint32_t prefix_total_us,
+//                                 uint32_t suffix_total_us,
+//                                 uint32_t full_total_us,
+//                                 unsigned int bench_runs)
+//{
+//    const unsigned int arena_size = npu_get_arena_size();
+//    const unsigned int arena_used = npu_get_arena_max_used();
+//    const unsigned int arena_headroom =
+//        (arena_size > arena_used) ? (arena_size - arena_used) : 0;
+//
+//    const unsigned int s21_size = S21_BYTES;
+//    const unsigned int tmp72_size = hybrid_suffix_get_tmp72_size();
+//    const unsigned int output_size = DET_OUT_BYTES;
+//
+//    const unsigned int external_total = s21_size + tmp72_size + output_size;
+//    const unsigned int peak_live_workspace = 3u * TENSOR_16x20x72_BYTES;
+//    const unsigned int inference_core_total = arena_size + external_total;
+//
+//    const uint32_t prefix_avg_us = prefix_total_us / bench_runs;
+//    const uint32_t suffix_avg_us = suffix_total_us / bench_runs;
+//    const uint32_t full_avg_us = full_total_us / bench_runs;
+//
+//    uint32_t fps_x100 = 0;
+//
+//    if (full_total_us > 0)
+//    {
+//        fps_x100 = (uint32_t)(((uint64_t)bench_runs * 100000000ull) /
+//                              (uint64_t)full_total_us);
+//    }
+//
+//    PRINTF("\r\n");
+//    PRINTF("============================================================\r\n");
+//    PRINTF("FINAL REPORT SUMMARY - FRDM-MCXN947 HYBRID DETECTION\r\n");
+//    PRINTF("============================================================\r\n");
+//
+//    PRINTF("[REPORT][PIPELINE] Input source                  : Flash RGB888 image\r\n");
+//    PRINTF("[REPORT][PIPELINE] Prefix                        : patch-based 4x4, direct I/O\r\n");
+//    PRINTF("[REPORT][PIPELINE] Prefix output                 : s21 [1,32,40,36]\r\n");
+//    PRINTF("[REPORT][PIPELINE] Suffix                        : hybrid NPU + CPU ADD, in-place\r\n");
+//    PRINTF("[REPORT][PIPELINE] Output                        : output_det [1,16,20,8]\r\n");
+//    PRINTF("[REPORT][PIPELINE] NPU calls/frame               : 46\r\n");
+//    PRINTF("[REPORT][PIPELINE] CPU ADD/frame                 : 5\r\n");
+//
+//    PRINTF("\r\n---------------- CORRECTNESS ----------------\r\n");
+//    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+//
+//    PRINTF("\r\n---------------- PERFORMANCE ----------------\r\n");
+//    PRINTF("[REPORT][PERF] Benchmark runs                    : %u\r\n", bench_runs);
+//
+//    PRINTF("[REPORT][PERF] Prefix avg                        : %u us = %u.%03u ms\r\n",
+//           (unsigned)prefix_avg_us,
+//           (unsigned)(prefix_avg_us / 1000),
+//           (unsigned)(prefix_avg_us % 1000));
+//
+//    PRINTF("[REPORT][PERF] Suffix avg                        : %u us = %u.%03u ms\r\n",
+//           (unsigned)suffix_avg_us,
+//           (unsigned)(suffix_avg_us / 1000),
+//           (unsigned)(suffix_avg_us % 1000));
+//
+//    PRINTF("[REPORT][PERF] Full pipeline avg                 : %u us = %u.%03u ms\r\n",
+//           (unsigned)full_avg_us,
+//           (unsigned)(full_avg_us / 1000),
+//           (unsigned)(full_avg_us % 1000));
+//
+//    PRINTF("[REPORT][PERF] Full pipeline FPS                 : %u.%02u\r\n",
+//           (unsigned)(fps_x100 / 100),
+//           (unsigned)(fps_x100 % 100));
+//
+//    PRINTF("\r\n---------------- MEMORY SUMMARY ----------------\r\n");
+//    print_bytes_kib_line("NPU TensorArena size", arena_size);
+//    print_bytes_kib_line("NPU TensorArena max used", arena_used);
+//    print_bytes_kib_line("NPU TensorArena headroom", arena_headroom);
+//
+//    PRINTF("[REPORT][MEM] %-32s: %s\r\n",
+//           "NPU max arena model",
+//           npu_get_arena_max_model());
+//
+//    print_percent_line("NPU arena used percent", arena_used, arena_size);
+//
+//    PRINTF("\r\n");
+//    print_bytes_kib_line("g_s21 workspace", s21_size);
+//    print_bytes_kib_line("g_tmp72", tmp72_size);
+//    print_bytes_kib_line("output_det", output_size);
+//    print_bytes_kib_line("External buffer total", external_total);
+//    print_bytes_kib_line("Peak live workspace", peak_live_workspace);
+//    print_bytes_kib_line("Inference core total", inference_core_total);
+//
+//    PRINTF("\r\n---------------- BUFFER LAYOUT ----------------\r\n");
+//    PRINTF("[REPORT][BUF] g_tmp72 addr                       : %p\r\n",
+//           hybrid_suffix_get_tmp72_addr());
+//    PRINTF("[REPORT][BUF] output_det addr                    : %p\r\n",
+//           g_output_det);
+//    PRINTF("[REPORT][BUF] g_s21 workspace addr               : %p\r\n",
+//           g_s21);
+//    PRINTF("[REPORT][BUF] npu_arena addr                     : %p\r\n",
+//           npu_get_arena_addr());
+//
+//    PRINTF("[REPORT][BUF] W0 in g_s21                        : offset 0, size %u B\r\n",
+//           (unsigned)TENSOR_16x20x72_BYTES);
+//
+//    PRINTF("[REPORT][BUF] W1 in g_s21                        : offset %u, size %u B\r\n",
+//           (unsigned)TENSOR_16x20x72_BYTES,
+//           (unsigned)TENSOR_16x20x72_BYTES);
+//
+//    PRINTF("[REPORT][BUF] W96 in g_s21                       : offset 0, size %u B\r\n",
+//           (unsigned)TENSOR_16x20x96_BYTES);
+//
+//    PRINTF("\r\n---------------- OPTIMIZATION NOTE ----------------\r\n");
+//    PRINTF("[REPORT][NOTE] External workspace is near-minimal because suffix needs\r\n");
+//    PRINTF("[REPORT][NOTE] three live 16x20x72 tensors at peak.\r\n");
+//    PRINTF("[REPORT][NOTE] g_s21 provides W0+W1, and g_tmp72 provides the third slot.\r\n");
+//    PRINTF("[REPORT][NOTE] Prefix input/output uses TensorArena directly, so no full\r\n");
+//    PRINTF("[REPORT][NOTE] RGB888 image buffer or prefix output buffer is allocated in SRAM.\r\n");
+//
+//    PRINTF("============================================================\r\n");
+//    PRINTF("END FINAL REPORT SUMMARY\r\n");
+//    PRINTF("============================================================\r\n");
+//}
+//
+//int main(void)
+//{
+//    BOARD_InitBootPins();
+//    BOARD_InitBootClocks();
+//    BOARD_InitDebugConsole();
+//
+//    PRINTF("\r\n====================================\r\n");
+//    PRINTF("FULL PIPELINE IMAGE -> PREFIX -> SUFFIX BENCHMARK + FINAL REPORT\r\n");
+//    PRINTF("Flash RGB888 image -> prefix direct I/O -> s21 -> suffix in-place -> output_det\r\n");
+//    PRINTF("====================================\r\n");
+//
+//    PRINTF("[CONFIG] NPU arena bytes : %u\r\n",
+//           (unsigned)NPU_SHARED_ARENA_SAFE_SIZE_BYTES);
+//    PRINTF("[CONFIG] NPU arena KiB   : %u\r\n",
+//           (unsigned)(NPU_SHARED_ARENA_SAFE_SIZE_BYTES / 1024));
+//    PRINTF("[CONFIG] s21/workspace B : %u\r\n", (unsigned)S21_BYTES);
+//    PRINTF("[CONFIG] output bytes    : %u\r\n", (unsigned)DET_OUT_BYTES);
+//    PRINTF("[CONFIG] warmup runs     : %u\r\n", (unsigned)BENCH_WARMUP_RUNS);
+//    PRINTF("[CONFIG] bench runs      : %u\r\n", (unsigned)BENCH_RUNS);
+//
+//    memory_probe_stack_init();
+//
+//    profiler_init();
+//
+//    int ret = hybrid_suffix_init();
+//    if (ret != 0)
+//    {
+//        PRINTF("[MAIN][ERR] hybrid_suffix_init failed ret=%d\r\n", ret);
+//        while (1) {}
+//    }
+//
+//    /*
+//     * Warm-up. Not counted.
+//     */
+
+
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_prefix.h"
+#include "hybrid_suffix.h"
+#include "hybrid_profiler.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "memory_probe.h"
+
+#include "test_image_rgb888.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+#ifndef BENCH_WARMUP_RUNS
+#define BENCH_WARMUP_RUNS 1
+#endif
+
+#ifndef BENCH_RUNS
+#define BENCH_RUNS 100
+#endif
+
+#ifndef BENCH_PRINT_OUTPUT_STATS
+#define BENCH_PRINT_OUTPUT_STATS 0
+#endif
+
+#ifndef REPORT_BOARD_NAME
+#define REPORT_BOARD_NAME "FRDM-MCXN947"
+#endif
+
+#ifndef REPORT_INPUT_IMAGE_NAME
+#define REPORT_INPUT_IMAGE_NAME "test_image_rgb888.h"
+#endif
+
+#ifndef TEST_IMAGE_RGB888_SIZE
+#define TEST_IMAGE_RGB888_SIZE (128 * 160 * 3)
+#endif
+
+#define REPORT_INPUT_H 128
+#define REPORT_INPUT_W 160
+#define REPORT_INPUT_C 3
+
+#define REPORT_PREFIX_IN_H 52
+#define REPORT_PREFIX_IN_W 60
+#define REPORT_PREFIX_IN_C 3
+
+#define REPORT_PREFIX_OUT_H 13
+#define REPORT_PREFIX_OUT_W 15
+#define REPORT_PREFIX_OUT_C 36
+
+#define REPORT_S21_H 32
+#define REPORT_S21_W 40
+#define REPORT_S21_C 36
+
+#define REPORT_OUT_H 16
+#define REPORT_OUT_W 20
+#define REPORT_OUT_C 8
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+static int8_t g_output_det[DET_OUT_BYTES] ALIGN_16;
+
+static int run_full_pipeline_once(void)
+{
+    int ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] prefix failed ret=%d\r\n", ret);
+        return ret;
+    }
+
+    ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] suffix failed ret=%d\r\n", ret);
+        return ret;
+    }
+
+    return 0;
+}
+
+static uint32_t calc_fps_x100_from_avg_us(uint32_t avg_us)
+{
+    if (avg_us == 0)
+    {
+        return 0;
+    }
+
+    return (uint32_t)(100000000ull / (uint64_t)avg_us);
+}
+
+static void print_time_us_ms(const char *name, uint32_t us)
+{
+    PRINTF("[REPORT][PERF] %-30s: %u us = %u.%03u ms\r\n",
+           name,
+           (unsigned)us,
+           (unsigned)(us / 1000),
+           (unsigned)(us % 1000));
+}
+
+static void print_fps_line(const char *name, uint32_t avg_us)
+{
+    uint32_t fps_x100 = calc_fps_x100_from_avg_us(avg_us);
+
+    PRINTF("[REPORT][PERF] %-30s: %u.%02u\r\n",
+           name,
+           (unsigned)(fps_x100 / 100),
+           (unsigned)(fps_x100 % 100));
+}
+
+static void print_bytes_line(const char *name, uint32_t bytes)
+{
+    uint32_t kib_x100 = (uint32_t)(((uint64_t)bytes * 100ull) / 1024ull);
+
+    PRINTF("[REPORT][RAM] %-31s: %u B = %u.%02u KiB\r\n",
+           name,
+           (unsigned)bytes,
+           (unsigned)(kib_x100 / 100),
+           (unsigned)(kib_x100 % 100));
+}
+
+static void print_final_performance_report(uint32_t prefix_total_us,
+                                           uint32_t suffix_total_us,
+                                           uint32_t full_total_us,
+                                           uint32_t full_min_us,
+                                           uint32_t full_max_us,
+                                           uint32_t runs)
+{
+    const uint32_t full_avg_us = full_total_us / runs;
+    const uint32_t prefix_avg_us = prefix_total_us / runs;
+    const uint32_t suffix_avg_us = suffix_total_us / runs;
+
+    const uint32_t npu_total_avg_us = profiler_get_npu_total_us() / runs;
+    const uint32_t npu_invoke_avg_us = profiler_get_npu_invoke_us() / runs;
+    const uint32_t npu_alloc_avg_us = profiler_get_npu_allocate_us() / runs;
+    const uint32_t cpu_add_avg_us = profiler_get_cpu_add_us() / runs;
+
+    uint32_t cpu_tflm_overhead_avg_us = 0;
+    if (full_avg_us > npu_invoke_avg_us)
+    {
+        cpu_tflm_overhead_avg_us = full_avg_us - npu_invoke_avg_us;
+    }
+
+    uint32_t npu_wrapper_overhead_avg_us = 0;
+    if (npu_total_avg_us > npu_invoke_avg_us)
+    {
+        npu_wrapper_overhead_avg_us = npu_total_avg_us - npu_invoke_avg_us;
+    }
+
+    const uint32_t s21_bytes = S21_BYTES;
+    const uint32_t output_bytes = DET_OUT_BYTES;
+    const uint32_t npu_arena_bytes = npu_get_arena_size();
+    const uint32_t npu_arena_max_used = npu_get_arena_max_used();
+    const uint32_t npu_arena_headroom =
+        (npu_arena_bytes > npu_arena_max_used) ?
+        (npu_arena_bytes - npu_arena_max_used) : 0;
+
+    const uint32_t tmp72_bytes = hybrid_suffix_get_tmp72_size();
+    const uint32_t max96_view_bytes = TENSOR_16x20x96_BYTES;
+    const uint32_t external_total = s21_bytes + tmp72_bytes + output_bytes;
+    const uint32_t peak_live_workspace = 3u * TENSOR_16x20x72_BYTES;
+    const uint32_t inference_core_total = external_total + npu_arena_bytes;
+
+    /*
+     * Report names requested by user.
+     *
+     * WORK_ARENA_BYTES:
+     *   Total core inference RAM = NPU arena + external tensor buffers.
+     *
+     * G00_SLICE_BYTES:
+     *   Shared NPU TensorArena size. It is reused by all NPU submodels.
+     *
+     * PREFIX_SLICE_BYTES:
+     *   Input RGB888 image size. It is stored in Flash in this benchmark,
+     *   so this value is shown for data size, not SRAM allocation.
+     *
+     * TMP_BUFFER_BYTES:
+     *   Actual persistent tmp72 buffer in SRAM.
+     */
+    const uint32_t work_arena_bytes = inference_core_total;
+    const uint32_t g00_slice_bytes = npu_arena_bytes;
+    const uint32_t prefix_slice_bytes = TEST_IMAGE_RGB888_SIZE;
+    const uint32_t tmp_buffer_bytes = tmp72_bytes;
+
+    PRINTF("\r\n");
+    PRINTF("====================================================\r\n");
+    PRINTF("FINAL PERFORMANCE REPORT - IMAGE BENCHMARK\r\n");
+    PRINTF("====================================================\r\n");
+
+    PRINTF("[REPORT][CONFIG] Board                  : %s\r\n", REPORT_BOARD_NAME);
+    PRINTF("[REPORT][CONFIG] Core/NPU clock          : %u Hz\r\n",
+           (unsigned)profiler_get_clock_hz());
+    PRINTF("[REPORT][CONFIG] Input image             : %s\r\n", REPORT_INPUT_IMAGE_NAME);
+    PRINTF("[REPORT][CONFIG] Input shape             : [%d,%d,%d], RGB888\r\n",
+           REPORT_INPUT_H,
+           REPORT_INPUT_W,
+           REPORT_INPUT_C);
+    PRINTF("[REPORT][CONFIG] Prefix input            : [%d,%d,%d]\r\n",
+           REPORT_PREFIX_IN_H,
+           REPORT_PREFIX_IN_W,
+           REPORT_PREFIX_IN_C);
+    PRINTF("[REPORT][CONFIG] Prefix output           : [%d,%d,%d]\r\n",
+           REPORT_PREFIX_OUT_H,
+           REPORT_PREFIX_OUT_W,
+           REPORT_PREFIX_OUT_C);
+    PRINTF("[REPORT][CONFIG] S21                     : [%d,%d,%d], %u B\r\n",
+           REPORT_S21_H,
+           REPORT_S21_W,
+           REPORT_S21_C,
+           (unsigned)s21_bytes);
+    PRINTF("[REPORT][CONFIG] Output det              : [%d,%d,%d], %u B\r\n",
+           REPORT_OUT_H,
+           REPORT_OUT_W,
+           REPORT_OUT_C,
+           (unsigned)output_bytes);
+
+    PRINTF("[REPORT][RAM] WORK_ARENA_BYTES           : %u B\r\n",
+           (unsigned)work_arena_bytes);
+    PRINTF("[REPORT][RAM] G00_SLICE_BYTES            : %u B\r\n",
+           (unsigned)g00_slice_bytes);
+    PRINTF("[REPORT][RAM] PREFIX_SLICE_BYTES         : %u B  // Flash source, not SRAM buffer\r\n",
+           (unsigned)prefix_slice_bytes);
+    PRINTF("[REPORT][RAM] TMP_BUFFER_BYTES           : %u B\r\n",
+           (unsigned)tmp_buffer_bytes);
+
+    PRINTF("[REPORT][RUN] Warmup runs                : %u\r\n",
+           (unsigned)BENCH_WARMUP_RUNS);
+    PRINTF("[REPORT][RUN] Measured runs              : %u\r\n",
+           (unsigned)runs);
+
+    PRINTF("---------------- PERFORMANCE ----------------\r\n");
+
+    print_time_us_ms("Full pipeline avg", full_avg_us);
+    PRINTF("[REPORT][PERF] Full pipeline min          : %u us\r\n",
+           (unsigned)full_min_us);
+    PRINTF("[REPORT][PERF] Full pipeline max          : %u us\r\n",
+           (unsigned)full_max_us);
+    print_fps_line("Full pipeline FPS", full_avg_us);
+
+    print_time_us_ms("Prefix avg", prefix_avg_us);
+    print_fps_line("Prefix FPS", prefix_avg_us);
+
+    print_time_us_ms("Suffix avg", suffix_avg_us);
+    print_fps_line("Suffix FPS", suffix_avg_us);
+
+    print_time_us_ms("NPU total avg", npu_total_avg_us);
+    print_fps_line("NPU total FPS", npu_total_avg_us);
+
+    print_time_us_ms("NPU invoke-only avg", npu_invoke_avg_us);
+    print_fps_line("NPU invoke-only FPS", npu_invoke_avg_us);
+
+    print_time_us_ms("NPU alloc avg", npu_alloc_avg_us);
+    print_time_us_ms("NPU wrapper overhead avg", npu_wrapper_overhead_avg_us);
+
+    print_time_us_ms("CPU ADD avg", cpu_add_avg_us);
+    print_fps_line("CPU ADD FPS", cpu_add_avg_us);
+
+    print_time_us_ms("CPU/TFLM overhead avg", cpu_tflm_overhead_avg_us);
+    print_fps_line("CPU/TFLM overhead FPS", cpu_tflm_overhead_avg_us);
+
+    PRINTF("---------------- EXECUTION BREAKDOWN ----------------\r\n");
+    PRINTF("[REPORT][RUN] NPU calls/frame             : %u\r\n",
+           (unsigned)(profiler_get_npu_count() / runs));
+    PRINTF("[REPORT][RUN] CPU ADD/frame               : %u\r\n",
+           (unsigned)(profiler_get_cpu_add_count() / runs));
+    PRINTF("[REPORT][RUN] NPU max arena model         : %s\r\n",
+           npu_get_arena_max_model());
+
+    PRINTF("---------------- MEMORY ----------------\r\n");
+    print_bytes_line("NPU TensorArena size", npu_arena_bytes);
+    print_bytes_line("NPU TensorArena max used", npu_arena_max_used);
+    print_bytes_line("NPU TensorArena headroom", npu_arena_headroom);
+    print_bytes_line("g_s21 workspace", s21_bytes);
+    print_bytes_line("g_tmp72", tmp72_bytes);
+    print_bytes_line("output_det", output_bytes);
+    print_bytes_line("External buffer total", external_total);
+    print_bytes_line("Peak live workspace", peak_live_workspace);
+    print_bytes_line("Inference core total", inference_core_total);
+    print_bytes_line("Max 96-channel view", max96_view_bytes);
+
+    PRINTF("---------------- BUFFER LAYOUT ----------------\r\n");
+    PRINTF("[REPORT][BUF] g_tmp72 addr                : %p\r\n",
+           hybrid_suffix_get_tmp72_addr());
+    PRINTF("[REPORT][BUF] output_det addr             : %p\r\n", g_output_det);
+    PRINTF("[REPORT][BUF] g_s21 workspace addr        : %p\r\n", g_s21);
+    PRINTF("[REPORT][BUF] npu_arena addr              : %p\r\n", npu_get_arena_addr());
+    PRINTF("[REPORT][BUF] W0 in g_s21                 : offset 0, size %u B\r\n",
+           (unsigned)TENSOR_16x20x72_BYTES);
+    PRINTF("[REPORT][BUF] W1 in g_s21                 : offset %u, size %u B\r\n",
+           (unsigned)TENSOR_16x20x72_BYTES,
+           (unsigned)TENSOR_16x20x72_BYTES);
+    PRINTF("[REPORT][BUF] W96 in g_s21                : offset 0, size %u B\r\n",
+           (unsigned)TENSOR_16x20x96_BYTES);
+
+    PRINTF("---------------- CORRECTNESS ----------------\r\n");
+    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+
+    PRINTF("---------------- NOTE ----------------\r\n");
+    PRINTF("[REPORT][NOTE] Prefix input/output uses TensorArena directly.\r\n");
+    PRINTF("[REPORT][NOTE] RGB888 test image is stored in Flash, not SRAM.\r\n");
+    PRINTF("[REPORT][NOTE] External workspace is near-minimal: W0 + W1 + tmp72.\r\n");
+    PRINTF("[REPORT][NOTE] G00_SLICE_BYTES is the shared NPU TensorArena size.\r\n");
+    PRINTF("====================================================\r\n");
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("FULL PIPELINE IMAGE -> PREFIX -> SUFFIX BENCHMARK\r\n");
+    PRINTF("Flash RGB888 image -> prefix direct I/O -> s21 -> suffix in-place -> output_det\r\n");
+    PRINTF("====================================\r\n");
+
+    PRINTF("[CONFIG] NPU arena bytes : %u\r\n",
+           (unsigned)NPU_SHARED_ARENA_SAFE_SIZE_BYTES);
+    PRINTF("[CONFIG] NPU arena KiB   : %u\r\n",
+           (unsigned)(NPU_SHARED_ARENA_SAFE_SIZE_BYTES / 1024));
+    PRINTF("[CONFIG] s21/workspace B : %u\r\n", (unsigned)S21_BYTES);
+    PRINTF("[CONFIG] output bytes    : %u\r\n", (unsigned)DET_OUT_BYTES);
+    PRINTF("[CONFIG] warmup runs     : %u\r\n", (unsigned)BENCH_WARMUP_RUNS);
+    PRINTF("[CONFIG] bench runs      : %u\r\n", (unsigned)BENCH_RUNS);
+
+    memory_probe_stack_init();
+
+    profiler_init();
+
+    int ret = hybrid_suffix_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] hybrid_suffix_init failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    for (int i = 0; i < BENCH_WARMUP_RUNS; ++i)
+    {
+        ret = run_full_pipeline_once();
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] warmup failed ret=%d run=%d\r\n", ret, i);
+            while (1) {}
+        }
+    }
+
+    profiler_reset();
+    npu_reset_arena_max_used();
+
+    uint32_t prefix_total_us = 0;
+    uint32_t suffix_total_us = 0;
+    uint32_t full_total_us = 0;
+
+    uint32_t full_min_us = 0xFFFFFFFFu;
+    uint32_t full_max_us = 0;
+
+    for (int i = 0; i < BENCH_RUNS; ++i)
+    {
+        uint32_t frame_t0 = profiler_now_cycles();
+
+        uint32_t p0 = profiler_now_cycles();
+        ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+        uint32_t p1 = profiler_now_cycles();
+
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] prefix failed ret=%d run=%d\r\n", ret, i);
+            while (1) {}
+        }
+
+        uint32_t s0 = profiler_now_cycles();
+        ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+        uint32_t s1 = profiler_now_cycles();
+
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] suffix failed ret=%d run=%d\r\n", ret, i);
+            while (1) {}
+        }
+
+        uint32_t frame_t1 = profiler_now_cycles();
+
+        uint32_t prefix_us = profiler_cycles_to_us(p1 - p0);
+        uint32_t suffix_us = profiler_cycles_to_us(s1 - s0);
+        uint32_t frame_us = profiler_cycles_to_us(frame_t1 - frame_t0);
+
+        prefix_total_us += prefix_us;
+        suffix_total_us += suffix_us;
+        full_total_us += frame_us;
+
+        if (frame_us < full_min_us)
+        {
+            full_min_us = frame_us;
+        }
+
+        if (frame_us > full_max_us)
+        {
+            full_max_us = frame_us;
+        }
+    }
+
+#if BENCH_PRINT_OUTPUT_STATS
+    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+#endif
+
+    profiler_print_summary(BENCH_RUNS, full_total_us);
+
+    npu_print_arena_report();
+
+    print_final_performance_report(prefix_total_us,
+                                   suffix_total_us,
+                                   full_total_us,
+                                   full_min_us,
+                                   full_max_us,
+                                   BENCH_RUNS);
+
+    memory_probe_stack_report();
+
+    PRINTF("[MAIN][OK] FULL PIPELINE IMAGE BENCHMARK DONE\r\n");
+
+    while (1) {}
+}
+//    for (int i = 0; i < BENCH_WARMUP_RUNS; ++i)
+//    {
+//        ret = run_full_pipeline_once();
+//        if (ret != 0)
+//        {
+//            PRINTF("[MAIN][ERR] warmup failed ret=%d run=%d\r\n", ret, i);
+//            while (1) {}
+//        }
+//    }
+//
+//    profiler_reset();
+//    npu_reset_arena_max_used();
+//
+//    uint32_t prefix_total_us = 0;
+//    uint32_t suffix_total_us = 0;
+//    uint32_t full_total_us = 0;
+//
+//    for (int i = 0; i < BENCH_RUNS; ++i)
+//    {
+//        uint32_t frame_t0 = profiler_now_cycles();
+//
+//        uint32_t p0 = profiler_now_cycles();
+//        ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+//        uint32_t p1 = profiler_now_cycles();
+//
+//        if (ret != 0)
+//        {
+//            PRINTF("[MAIN][ERR] prefix failed ret=%d run=%d\r\n", ret, i);
+//            while (1) {}
+//        }
+//
+//        uint32_t s0 = profiler_now_cycles();
+//        ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+//        uint32_t s1 = profiler_now_cycles();
+//
+//        if (ret != 0)
+//        {
+//            PRINTF("[MAIN][ERR] suffix failed ret=%d run=%d\r\n", ret, i);
+//            while (1) {}
+//        }
+//
+//        uint32_t frame_t1 = profiler_now_cycles();
+//
+//        prefix_total_us += profiler_cycles_to_us(p1 - p0);
+//        suffix_total_us += profiler_cycles_to_us(s1 - s0);
+//        full_total_us += profiler_cycles_to_us(frame_t1 - frame_t0);
+//    }
+//
+//#if BENCH_PRINT_OUTPUT_STATS
+//    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+//#endif
+//
+//    profiler_print_summary(BENCH_RUNS, full_total_us);
+//
+//    PRINTF("\r\n================ BENCH SPLIT ================\r\n");
+//    PRINTF("[SPLIT] prefix_total_us      : %u\r\n", (unsigned)prefix_total_us);
+//    PRINTF("[SPLIT] prefix_avg_us        : %u\r\n", (unsigned)(prefix_total_us / BENCH_RUNS));
+//    PRINTF("[SPLIT] suffix_total_us      : %u\r\n", (unsigned)suffix_total_us);
+//    PRINTF("[SPLIT] suffix_avg_us        : %u\r\n", (unsigned)(suffix_total_us / BENCH_RUNS));
+//    PRINTF("[SPLIT] full_total_us        : %u\r\n", (unsigned)full_total_us);
+//    PRINTF("[SPLIT] full_avg_us          : %u\r\n", (unsigned)(full_total_us / BENCH_RUNS));
+//
+//    if (full_total_us > 0)
+//    {
+//        uint32_t fps_x100 = (uint32_t)(((uint64_t)BENCH_RUNS * 100000000ull) /
+//                                       (uint64_t)full_total_us);
+//
+//        PRINTF("[SPLIT] full FPS             : %u.%02u\r\n",
+//               (unsigned)(fps_x100 / 100),
+//               (unsigned)(fps_x100 % 100));
+//    }
+//
+//    PRINTF("=============================================\r\n");
+//
+//    npu_print_arena_report();
+//    print_buffer_report();
+//    memory_probe_stack_report();
+//
+//    print_report_summary(prefix_total_us,
+//                         suffix_total_us,
+//                         full_total_us,
+//                         BENCH_RUNS);
+//
+//    PRINTF("[MAIN][OK] FULL PIPELINE BENCHMARK + FINAL REPORT DONE\r\n");
+//
+//    while (1) {}
+//}

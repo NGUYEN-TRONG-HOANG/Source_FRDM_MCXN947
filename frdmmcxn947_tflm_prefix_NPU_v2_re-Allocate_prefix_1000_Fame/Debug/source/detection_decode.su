@@ -1,0 +1,13 @@
+../source/detection_decode.cc:6:14:float AbsF(float)	16	static
+../source/detection_decode.cc:11:14:float MaxF(float, float)	16	static
+../source/detection_decode.cc:16:14:float MinF(float, float)	16	static
+../source/detection_decode.cc:21:14:float ClampF(float, float, float)	24	static
+../source/detection_decode.cc:38:14:float SigmoidApprox(float)	16	static
+../source/detection_decode.cc:44:14:float TanhApprox(float)	16	static
+../source/detection_decode.cc:49:14:float DequantSuffixOutput(int8_t)	16	static
+../source/detection_decode.cc:59:5:int DecodeDetections(const int8_t*, Detection*, int)	96	static
+../source/detection_decode.cc:115:14:float BoxIoU(const Detection*, const Detection*)	64	static
+../source/detection_decode.cc:145:13:void SortByScoreDesc(Detection*, int)	64	static
+../source/detection_decode.cc:161:5:int ApplyNms(Detection*, int, float)	48	static
+../source/detection_decode.cc:206:13:void PrintFloat3(float)	24	static
+../source/detection_decode.cc:226:6:void PrintDetections(const Detection*, int)	48	static

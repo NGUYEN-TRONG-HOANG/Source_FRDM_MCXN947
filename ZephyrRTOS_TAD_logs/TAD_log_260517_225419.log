@@ -1,0 +1,10 @@
+"Task Aware Debugger for GDB" version 25.6.0 (202506250844)
+Copyright 2016-2025 NXP
+==================================
+22:47:28.106 INFO: [ZephyrRTOS] .config file could not be read [D:\NXP\Project_Workspace\frdmmcxn947_person_detection_valid\Debug\.config (The system cannot find the file specified)]
+22:47:28.106 INFO: [TadModel] DSF session ID 37 has started.
+22:47:50.198 INFO: [TadState] TAD state changed: DEBUG_STARTED -> DEBUG_INIT_0 (RESUMED, USER_REQUEST)
+22:47:50.218 INFO: [TadState] TAD state changed: DEBUG_INIT_0 -> DEBUG_INIT_1 (SUSPENDED, SIGNAL)
+22:47:54.98 INFO: [TadState] TAD state changed: DEBUG_INIT_1 -> DEBUG_SUSPENDED (RESUMED, USER_REQUEST)
+22:47:54.182 INFO: [TadState] TAD state changed: DEBUG_SUSPENDED -> DEBUG_SUSPENDED (SUSPENDED, BREAKPOINT)
+22:54:19.773 INFO: [TadModel] DSF session ID 37 has ended.

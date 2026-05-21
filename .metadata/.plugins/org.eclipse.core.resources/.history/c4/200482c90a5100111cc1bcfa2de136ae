@@ -1,0 +1,128 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "hybrid_suffix.h"
+
+#include "s21_ref.h"
+#include "output_det_ref.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+static int8_t g_output_det[DET_OUT_BYTES] ALIGN_16;
+
+static int compare_i8_arrays(const char *name,
+                             const int8_t *a,
+                             const int8_t *b,
+                             unsigned int n)
+{
+    int max_abs = 0;
+    long sum_abs = 0;
+    unsigned int diff_count = 0;
+
+    for (unsigned int i = 0; i < n; ++i)
+    {
+        int d = (int)a[i] - (int)b[i];
+        if (d < 0) d = -d;
+
+        if (d > max_abs) max_abs = d;
+        sum_abs += d;
+        if (d != 0) diff_count++;
+    }
+
+    PRINTF("[CMP] %s n=%u diff_count=%u max_abs=%d mean_abs_x1000=%ld\r\n",
+           name,
+           n,
+           diff_count,
+           max_abs,
+           (sum_abs * 1000L) / (long)n);
+
+    return diff_count == 0 ? 0 : 1;
+}
+
+static void load_s21_ref(void)
+{
+    if (s21_ref_data_len != S21_BYTES)
+    {
+        PRINTF("[MAIN][ERR] s21_ref size mismatch: %u != %u\r\n",
+               s21_ref_data_len,
+               (unsigned)S21_BYTES);
+        while (1) {}
+    }
+
+    memcpy(g_s21, s21_ref_data, S21_BYTES);
+    memset(g_output_det, 0, sizeof(g_output_det));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("HYBRID SUFFIX REFERENCE TEST\r\n");
+    PRINTF("s21_ref -> hybrid_suffix_run() -> output_det\r\n");
+    PRINTF("====================================\r\n");
+
+    load_s21_ref();
+
+    print_i8_stats("s21_ref", g_s21, S21_BYTES);
+
+    int ret = hybrid_suffix_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] hybrid_suffix_init failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    ret = hybrid_suffix_run(g_s21, g_output_det);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] hybrid_suffix_run failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    print_i8_stats("output_det_mcu", g_output_det, DET_OUT_BYTES);
+
+    if (output_det_ref_data_len != DET_OUT_BYTES)
+    {
+        PRINTF("[MAIN][ERR] output_det_ref size mismatch: %u != %u\r\n",
+               output_det_ref_data_len,
+               (unsigned)DET_OUT_BYTES);
+        while (1) {}
+    }
+
+    print_i8_stats("output_det_ref", output_det_ref_data, DET_OUT_BYTES);
+
+    int cmp = compare_i8_arrays("output_det_mcu_vs_ref",
+                                g_output_det,
+                                output_det_ref_data,
+                                DET_OUT_BYTES);
+
+    if (cmp == 0)
+    {
+        PRINTF("[MAIN][OK] output_det EXACT MATCH with reference\r\n");
+    }
+    else
+    {
+        PRINTF("[MAIN][WARN] output_det differs from reference\r\n");
+    }
+
+    while (1) {}
+}

@@ -1,0 +1,2 @@
+../source/memory_probe.cpp:128:6:void memory_probe_stack_init()	0	static
+../source/memory_probe.cpp:135:6:void memory_probe_stack_report()	0	static

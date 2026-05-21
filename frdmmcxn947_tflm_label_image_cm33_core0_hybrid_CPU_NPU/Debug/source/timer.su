@@ -1,0 +1,4 @@
+../source/timer.c:36:6:SysTick_Handler	0	static
+../source/timer.c:41:6:TIMER_Init	16	static
+../source/timer.c:53:5:TIMER_GetTimeInUS	4	static
+D:/NXP/MCUXpressoIDE_25.6.136/ide/plugins/com.nxp.mcuxpresso.tools.win32_25.6.0.202501151204/tools/arm-none-eabi/include/sys/time.h:432:5:gettimeofday	12	static

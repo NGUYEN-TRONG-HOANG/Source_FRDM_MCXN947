@@ -1,0 +1,11 @@
+13:36:35 **** Incremental Build of configuration Debug for project frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame ****
+make -r -j8 all 
+make[1]: Nothing to be done for 'main-build'.
+Performing post-build steps
+arm-none-eabi-size "frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame.axf"; # arm-none-eabi-objcopy -v -O binary "frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame.axf" "frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame.bin" ; # checksum -p MCXN947 -d "frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame.bin";
+   text	   data	    bss	    dec	    hex	filename
+ 333992	    592	 372324	 706908	  ac95c	frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame.axf
+ 
+
+13:36:36 Build Finished. 0 errors, 0 warnings. (took 256ms)
+

@@ -1,0 +1,305 @@
+#include "hybrid_prefix.h"
+
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "npu_models.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+/*
+ * Input image:
+ *   RGB888, HWC layout
+ *   H = 128, W = 160, C = 3
+ *
+ * Stored in Flash as:
+ *   test_image_rgb888[128 * 160 * 3]
+ */
+#define IMAGE_W 160
+#define IMAGE_H 128
+#define IMAGE_C 3
+
+/*
+ * Prefix model inferred from Neutron log:
+ *
+ * Input bytes  = 9360 = 52 * 60 * 3
+ * Output bytes = 7020 = 13 * 15 * 36
+ */
+#define PREFIX_IN_H 52
+#define PREFIX_IN_W 60
+#define PREFIX_IN_C 3
+
+#define PREFIX_OUT_H 13
+#define PREFIX_OUT_W 15
+#define PREFIX_OUT_C 36
+
+/*
+ * Patch plan:
+ *
+ * Full image 128x160
+ * 4x4 patches
+ *
+ * Each patch valid image region:
+ *   128 / 4 = 32 px high
+ *   160 / 4 = 40 px wide
+ *
+ * Prefix input:
+ *   52x60
+ *
+ * Therefore input halo:
+ *   (52 - 32) / 2 = 10 px vertical
+ *   (60 - 40) / 2 = 10 px horizontal
+ *
+ * Prefix output:
+ *   13x15x36
+ *
+ * Each patch valid output region:
+ *   32 / 4 = 8 cells high
+ *   40 / 4 = 10 cells wide
+ *
+ * Final stitched s21:
+ *   4*8 x 4*10 x 36 = 32 x 40 x 36
+ */
+#define PATCH_ROWS 4
+#define PATCH_COLS 4
+#define NUM_PATCHES (PATCH_ROWS * PATCH_COLS)
+
+#define VALID_IMG_H (IMAGE_H / PATCH_ROWS)  /* 32 */
+#define VALID_IMG_W (IMAGE_W / PATCH_COLS)  /* 40 */
+
+#define HALO_Y ((PREFIX_IN_H - VALID_IMG_H) / 2) /* 10 */
+#define HALO_X ((PREFIX_IN_W - VALID_IMG_W) / 2) /* 10 */
+
+#define S21_H 32
+#define S21_W 40
+#define S21_C 36
+
+#define VALID_OUT_H (S21_H / PATCH_ROWS) /* 8 */
+#define VALID_OUT_W (S21_W / PATCH_COLS) /* 10 */
+
+/*
+ * 13x15 -> crop 8x10.
+ *
+ * Start crop = 2 is the first reasonable center crop.
+ * If later comparing with Python reference shows one-cell shift,
+ * test SRC_CROP_Y/X = 3.
+ */
+#define SRC_CROP_Y 2
+#define SRC_CROP_X 2
+
+typedef struct
+{
+    const uint8_t *image_rgb888;
+    int8_t *s21_out;
+    int patch_id;
+} prefix_ctx_t;
+
+static inline int clamp_int(int v, int lo, int hi)
+{
+    if (v < lo)
+    {
+        return lo;
+    }
+
+    if (v > hi)
+    {
+        return hi;
+    }
+
+    return v;
+}
+
+/*
+ * Current assumed input quantization:
+ *   uint8 RGB 0..255 -> int8 by pixel - 128.
+ *
+ * This matches common int8 image quantization:
+ *   scale ~= 1/255 or 1/256, zero_point = -128.
+ *
+ * If runtime log later shows input quant is different,
+ * update this function.
+ */
+static inline int8_t rgb_u8_to_i8(uint8_t x)
+{
+    return (int8_t)((int32_t)x - 128);
+}
+
+/*
+ * Fill prefix input tensor directly in g_npu_arena.
+ *
+ * No external image input buffer.
+ * No external prefix patch buffer.
+ */
+static void fill_prefix_input_from_flash_rgb888(TfLiteTensor *input, void *user)
+{
+    prefix_ctx_t *ctx = (prefix_ctx_t *)user;
+
+    if (ctx == NULL || input == NULL || input->data.int8 == NULL)
+    {
+        return;
+    }
+
+    int8_t *dst = input->data.int8;
+
+    const int patch_r = ctx->patch_id / PATCH_COLS;
+    const int patch_c = ctx->patch_id % PATCH_COLS;
+
+    /*
+     * Patch source region with halo.
+     *
+     * Example:
+     *   patch (0,0): base_y = -10, base_x = -10
+     *   out-of-image pixels are clamped to border.
+     */
+    const int base_y = patch_r * VALID_IMG_H - HALO_Y;
+    const int base_x = patch_c * VALID_IMG_W - HALO_X;
+
+    for (int y = 0; y < PREFIX_IN_H; ++y)
+    {
+        for (int x = 0; x < PREFIX_IN_W; ++x)
+        {
+            int src_y = base_y + y;
+            int src_x = base_x + x;
+
+            src_y = clamp_int(src_y, 0, IMAGE_H - 1);
+            src_x = clamp_int(src_x, 0, IMAGE_W - 1);
+
+            const uint8_t *src = ctx->image_rgb888 + ((src_y * IMAGE_W + src_x) * IMAGE_C);
+            const int dst_base = ((y * PREFIX_IN_W + x) * PREFIX_IN_C);
+
+            dst[dst_base + 0] = rgb_u8_to_i8(src[0]);
+            dst[dst_base + 1] = rgb_u8_to_i8(src[1]);
+            dst[dst_base + 2] = rgb_u8_to_i8(src[2]);
+        }
+    }
+}
+
+/*
+ * Consume prefix output directly from g_npu_arena and stitch into s21_out.
+ *
+ * Prefix output:
+ *   [1,13,15,36]
+ *
+ * Crop:
+ *   [SRC_CROP_Y : SRC_CROP_Y + 8,
+ *    SRC_CROP_X : SRC_CROP_X + 10,
+ *    :]
+ *
+ * Stitch into:
+ *   s21_out [1,32,40,36]
+ */
+static void stitch_prefix_output_to_s21(const TfLiteTensor *output, void *user)
+{
+    prefix_ctx_t *ctx = (prefix_ctx_t *)user;
+
+    if (ctx == NULL || output == NULL || output->data.int8 == NULL)
+    {
+        return;
+    }
+
+    const int8_t *src = output->data.int8;
+    int8_t *dst = ctx->s21_out;
+
+    if (output->dims == NULL || output->dims->size != 4)
+    {
+        PRINTF("[PREFIX][ERR] output dims invalid\r\n");
+        return;
+    }
+
+    const int out_n = output->dims->data[0];
+    const int out_h = output->dims->data[1];
+    const int out_w = output->dims->data[2];
+    const int out_c = output->dims->data[3];
+
+    if (out_n != 1 ||
+        out_h != PREFIX_OUT_H ||
+        out_w != PREFIX_OUT_W ||
+        out_c != PREFIX_OUT_C)
+    {
+        PRINTF("[PREFIX][ERR] output shape mismatch: got [%d,%d,%d,%d], expected [1,%d,%d,%d]\r\n",
+               out_n,
+               out_h,
+               out_w,
+               out_c,
+               PREFIX_OUT_H,
+               PREFIX_OUT_W,
+               PREFIX_OUT_C);
+        return;
+    }
+
+    const int patch_r = ctx->patch_id / PATCH_COLS;
+    const int patch_c = ctx->patch_id % PATCH_COLS;
+
+    const int dst_y0 = patch_r * VALID_OUT_H;
+    const int dst_x0 = patch_c * VALID_OUT_W;
+
+    for (int y = 0; y < VALID_OUT_H; ++y)
+    {
+        for (int x = 0; x < VALID_OUT_W; ++x)
+        {
+            const int sy = SRC_CROP_Y + y;
+            const int sx = SRC_CROP_X + x;
+
+            const int dy = dst_y0 + y;
+            const int dx = dst_x0 + x;
+
+            const int src_base = ((sy * out_w + sx) * out_c);
+            const int dst_base = ((dy * S21_W + dx) * S21_C);
+
+            for (int c = 0; c < S21_C; ++c)
+            {
+                dst[dst_base + c] = src[src_base + c];
+            }
+        }
+    }
+}
+
+int hybrid_prefix_run_image_to_s21(const uint8_t *image_rgb888,
+                                   int8_t *s21_out)
+{
+    if (image_rgb888 == NULL || s21_out == NULL)
+    {
+        PRINTF("[PREFIX][ERR] null input/output\r\n");
+        return -1;
+    }
+
+    /*
+     * Bring-up safety:
+     * clear s21 before stitching.
+     *
+     * If all 16 patches fully cover 32x40x36, this can be removed later.
+     */
+    memset(s21_out, 0, S21_BYTES);
+
+    prefix_ctx_t ctx;
+    ctx.image_rgb888 = image_rgb888;
+    ctx.s21_out = s21_out;
+    ctx.patch_id = 0;
+
+    for (int p = 0; p < NUM_PATCHES; ++p)
+    {
+        ctx.patch_id = p;
+
+        int ret = invoke_npu_model_direct_io(&NPU_PREFIX,
+                                             fill_prefix_input_from_flash_rgb888,
+                                             stitch_prefix_output_to_s21,
+                                             &ctx);
+        if (ret != 0)
+        {
+            PRINTF("[PREFIX][ERR] patch=%d failed ret=%d\r\n", p, ret);
+            return ret;
+        }
+    }
+
+#if 0
+    print_i8_stats("s21_from_prefix", s21_out, S21_BYTES);
+#endif
+
+    return 0;
+}

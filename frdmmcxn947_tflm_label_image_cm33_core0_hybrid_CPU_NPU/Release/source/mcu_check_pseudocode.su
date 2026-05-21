@@ -1,0 +1,2 @@
+../source/crc32_util.h:19:17:crc32_compute_u8	12	static
+../source/mcu_check_pseudocode.c:16:6:test_suffix_crc_reference	16	static

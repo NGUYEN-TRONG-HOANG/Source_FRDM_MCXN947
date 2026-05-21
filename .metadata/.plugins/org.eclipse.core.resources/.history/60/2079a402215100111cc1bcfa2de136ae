@@ -1,0 +1,214 @@
+#include "hybrid_prefix.h"
+
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "npu_invoke.h"
+#include "npu_models.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#ifndef PREFIX_PRINT_S21_STATS
+#define PREFIX_PRINT_S21_STATS 0
+#endif
+
+#define IMAGE_W 160
+#define IMAGE_H 128
+#define IMAGE_C 3
+
+#define PREFIX_IN_H 52
+#define PREFIX_IN_W 60
+#define PREFIX_IN_C 3
+
+#define PREFIX_OUT_H 13
+#define PREFIX_OUT_W 15
+#define PREFIX_OUT_C 36
+
+#define PATCH_ROWS 4
+#define PATCH_COLS 4
+#define NUM_PATCHES (PATCH_ROWS * PATCH_COLS)
+
+#define VALID_IMG_H (IMAGE_H / PATCH_ROWS)
+#define VALID_IMG_W (IMAGE_W / PATCH_COLS)
+
+#define HALO_Y ((PREFIX_IN_H - VALID_IMG_H) / 2)
+#define HALO_X ((PREFIX_IN_W - VALID_IMG_W) / 2)
+
+#define S21_H 32
+#define S21_W 40
+#define S21_C 36
+
+#define VALID_OUT_H (S21_H / PATCH_ROWS)
+#define VALID_OUT_W (S21_W / PATCH_COLS)
+
+#define SRC_CROP_Y 2
+#define SRC_CROP_X 2
+
+typedef struct
+{
+    const uint8_t *image_rgb888;
+    int8_t *s21_out;
+    int patch_id;
+} prefix_ctx_t;
+
+static inline int clamp_int(int v, int lo, int hi)
+{
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static inline int8_t rgb_u8_to_i8(uint8_t x)
+{
+    return (int8_t)((int32_t)x - 128);
+}
+
+static void fill_prefix_input_from_flash_rgb888(TfLiteTensor *input, void *user)
+{
+    prefix_ctx_t *ctx = (prefix_ctx_t *)user;
+
+    if (ctx == NULL || input == NULL || input->data.int8 == NULL)
+    {
+        return;
+    }
+
+    int8_t *dst = input->data.int8;
+
+    const int patch_r = ctx->patch_id / PATCH_COLS;
+    const int patch_c = ctx->patch_id % PATCH_COLS;
+
+    const int base_y = patch_r * VALID_IMG_H - HALO_Y;
+    const int base_x = patch_c * VALID_IMG_W - HALO_X;
+
+    for (int y = 0; y < PREFIX_IN_H; ++y)
+    {
+        for (int x = 0; x < PREFIX_IN_W; ++x)
+        {
+            int src_y = base_y + y;
+            int src_x = base_x + x;
+
+            src_y = clamp_int(src_y, 0, IMAGE_H - 1);
+            src_x = clamp_int(src_x, 0, IMAGE_W - 1);
+
+            const uint8_t *src = ctx->image_rgb888 + ((src_y * IMAGE_W + src_x) * IMAGE_C);
+            const int dst_base = ((y * PREFIX_IN_W + x) * PREFIX_IN_C);
+
+            dst[dst_base + 0] = rgb_u8_to_i8(src[0]);
+            dst[dst_base + 1] = rgb_u8_to_i8(src[1]);
+            dst[dst_base + 2] = rgb_u8_to_i8(src[2]);
+        }
+    }
+}
+
+static void stitch_prefix_output_to_s21(const TfLiteTensor *output, void *user)
+{
+    prefix_ctx_t *ctx = (prefix_ctx_t *)user;
+
+    if (ctx == NULL || output == NULL || output->data.int8 == NULL)
+    {
+        return;
+    }
+
+    if (output->dims == NULL || output->dims->size != 4)
+    {
+        PRINTF("[PREFIX][ERR] output dims invalid\r\n");
+        return;
+    }
+
+    const int out_n = output->dims->data[0];
+    const int out_h = output->dims->data[1];
+    const int out_w = output->dims->data[2];
+    const int out_c = output->dims->data[3];
+
+    if (out_n != 1 ||
+        out_h != PREFIX_OUT_H ||
+        out_w != PREFIX_OUT_W ||
+        out_c != PREFIX_OUT_C)
+    {
+        PRINTF("[PREFIX][ERR] output shape mismatch: got [%d,%d,%d,%d], expected [1,%d,%d,%d]\r\n",
+               out_n,
+               out_h,
+               out_w,
+               out_c,
+               PREFIX_OUT_H,
+               PREFIX_OUT_W,
+               PREFIX_OUT_C);
+        return;
+    }
+
+    const int patch_r = ctx->patch_id / PATCH_COLS;
+    const int patch_c = ctx->patch_id % PATCH_COLS;
+
+    const int dst_y0 = patch_r * VALID_OUT_H;
+    const int dst_x0 = patch_c * VALID_OUT_W;
+
+    const int8_t *src = output->data.int8;
+    int8_t *dst = ctx->s21_out;
+
+    for (int y = 0; y < VALID_OUT_H; ++y)
+    {
+        for (int x = 0; x < VALID_OUT_W; ++x)
+        {
+            const int sy = SRC_CROP_Y + y;
+            const int sx = SRC_CROP_X + x;
+
+            const int dy = dst_y0 + y;
+            const int dx = dst_x0 + x;
+
+            const int src_base = ((sy * out_w + sx) * out_c);
+            const int dst_base = ((dy * S21_W + dx) * S21_C);
+
+            for (int c = 0; c < S21_C; ++c)
+            {
+                dst[dst_base + c] = src[src_base + c];
+            }
+        }
+    }
+}
+
+int hybrid_prefix_run_image_to_s21(const uint8_t *image_rgb888,
+                                   int8_t *s21_out)
+{
+    if (image_rgb888 == NULL || s21_out == NULL)
+    {
+        PRINTF("[PREFIX][ERR] null input/output\r\n");
+        return -1;
+    }
+
+    /*
+     * Prefix patches cover full s21, but keep memset during bring-up.
+     * It is not in suffix-only benchmark. In full pipeline, this cost is part of prefix preparation.
+     */
+    memset(s21_out, 0, S21_BYTES);
+
+    prefix_ctx_t ctx;
+    ctx.image_rgb888 = image_rgb888;
+    ctx.s21_out = s21_out;
+    ctx.patch_id = 0;
+
+    for (int p = 0; p < NUM_PATCHES; ++p)
+    {
+        ctx.patch_id = p;
+
+        int ret = invoke_npu_model_direct_io(&NPU_PREFIX,
+                                             fill_prefix_input_from_flash_rgb888,
+                                             stitch_prefix_output_to_s21,
+                                             &ctx);
+        if (ret != 0)
+        {
+            PRINTF("[PREFIX][ERR] patch=%d failed ret=%d\r\n", p, ret);
+            return ret;
+        }
+    }
+
+#if PREFIX_PRINT_S21_STATS
+    print_i8_stats("s21_from_prefix", s21_out, S21_BYTES);
+#endif
+
+    return 0;
+}

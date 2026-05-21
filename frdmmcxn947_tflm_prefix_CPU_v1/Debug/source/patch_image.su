@@ -1,0 +1,4 @@
+../source/patch_image.cc:7:6:void CopyPatchBgrU8ToPrefixInput(const uint8_t*, int8_t*, const patch_region_t*)	64	static
+../source/patch_image.cc:40:6:void PrintU8MinMax(const char*, const uint8_t*, int)	40	static
+../source/patch_image.cc:67:6:void PrintInt8MinMax(const char*, const int8_t*, int)	32	static
+../source/patch_image.cc:113:6:void StitchPrefixToSuffixInput(const int8_t*, int8_t*, const patch_region_t*)	56	static

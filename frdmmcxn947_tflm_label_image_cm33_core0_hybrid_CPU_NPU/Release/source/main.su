@@ -1,0 +1,2 @@
+../source/main.cpp:63:13:void print_bytes_kib_line(const char*, unsigned int)	16	static
+../source/main.cpp:258:5:int main()	72	static

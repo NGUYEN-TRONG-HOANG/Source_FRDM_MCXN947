@@ -1,0 +1,29 @@
+#include <stdint.h>
+#include <math.h>
+#include "cpu_add_qparams.h"
+
+static inline int8_t clamp_i8_from_i32(int32_t x)
+{
+    if (x > 127) return 127;
+    if (x < -128) return -128;
+    return (int8_t)x;
+}
+
+void cpu_add_requant_i8(
+    const int8_t *in0,
+    const int8_t *in1,
+    int8_t *out,
+    const cpu_add_qparams_t *q)
+{
+    const float m0 = q->in0_scale / q->out_scale;
+    const float m1 = q->in1_scale / q->out_scale;
+
+    for (int32_t i = 0; i < q->n; i++) {
+        const float acc =
+            ((float)((int32_t)in0[i] - q->in0_zp)) * m0 +
+            ((float)((int32_t)in1[i] - q->in1_zp)) * m1;
+
+        const int32_t y = (int32_t)lrintf(acc) + q->out_zp;
+        out[i] = clamp_i8_from_i32(y);
+    }
+}

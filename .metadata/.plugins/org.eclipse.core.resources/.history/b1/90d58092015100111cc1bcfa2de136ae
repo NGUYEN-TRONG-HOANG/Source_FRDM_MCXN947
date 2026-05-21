@@ -1,0 +1,31 @@
+#ifndef CPU_ADD_REQUANT_I8_H_
+#define CPU_ADD_REQUANT_I8_H_
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct
+{
+    float scale_a;
+    int32_t zero_a;
+    float scale_b;
+    int32_t zero_b;
+    float scale_y;
+    int32_t zero_y;
+} cpu_add_qparams_t;
+
+void cpu_add_requant_i8(const int8_t *a,
+                        const int8_t *b,
+                        int8_t *y,
+                        size_t n,
+                        const cpu_add_qparams_t *q);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

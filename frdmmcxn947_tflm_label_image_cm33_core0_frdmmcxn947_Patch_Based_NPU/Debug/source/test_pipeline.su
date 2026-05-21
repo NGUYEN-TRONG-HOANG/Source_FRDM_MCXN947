@@ -1,0 +1,2 @@
+../source/test_pipeline.cpp:15:6:bool test_suffix_crc_reference()	16	static
+../source/test_pipeline.cpp:40:6:bool test_full_prefix_suffix_pipeline()	8	static

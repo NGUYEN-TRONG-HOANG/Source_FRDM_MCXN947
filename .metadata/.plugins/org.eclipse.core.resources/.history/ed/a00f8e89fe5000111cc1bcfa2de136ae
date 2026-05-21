@@ -1,0 +1,194 @@
+#include "npu_invoke.h"
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "tensorflow/lite/micro/micro_interpreter.h"
+#include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
+#include "tensorflow/lite/schema/schema_generated.h"
+#include "tensorflow/lite/core/c/common.h"
+
+#include "neutron.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+static uint8_t g_npu_arena[NPU_SHARED_ARENA_SAFE_SIZE_BYTES] ALIGN_16;
+
+static bool g_inited = false;
+static tflite::MicroMutableOpResolver<16> g_resolver;
+
+static void build_resolver_once(void)
+{
+    static bool built = false;
+    if (built)
+        return;
+
+    g_resolver.AddCustom(tflite::GetString_NEUTRON_GRAPH(),
+                         tflite::Register_NEUTRON_GRAPH());
+
+    /*
+     * Bring-up resolver.
+     * Nếu các model NPU đều là 1 custom NEUTRON_GRAPH thì chỉ custom op là đủ.
+     * Nhưng giữ thêm các op fallback để debug dễ hơn nếu TFLite còn builtin op.
+     */
+    g_resolver.AddQuantize();
+    g_resolver.AddDequantize();
+    g_resolver.AddReshape();
+    g_resolver.AddSlice();
+    g_resolver.AddStridedSlice();
+    g_resolver.AddConcatenation();
+    g_resolver.AddAdd();
+    g_resolver.AddConv2D();
+    g_resolver.AddDepthwiseConv2D();
+    g_resolver.AddAveragePool2D();
+    g_resolver.AddMaxPool2D();
+    g_resolver.AddLogistic();
+    g_resolver.AddPad();
+
+    built = true;
+}
+
+static void print_tensor_info(const char *tag, const TfLiteTensor *t)
+{
+    PRINTF("[%s] type=%d bytes=%u dims=[",
+           tag,
+           (int)t->type,
+           (unsigned)t->bytes);
+
+    for (int i = 0; i < t->dims->size; ++i)
+    {
+        PRINTF("%d", t->dims->data[i]);
+        if (i + 1 < t->dims->size)
+            PRINTF(",");
+    }
+
+    PRINTF("]\r\n");
+}
+
+int npu_invoke_init(void)
+{
+    build_resolver_once();
+
+    g_inited = true;
+
+    PRINTF("[NPU] shared arena addr = %p\r\n", g_npu_arena);
+    PRINTF("[NPU] shared arena size = %u bytes\r\n",
+           (unsigned)NPU_SHARED_ARENA_SAFE_SIZE_BYTES);
+
+    return 0;
+}
+
+int invoke_npu_model(const npu_model_t *model_info,
+                     const int8_t *input_data,
+                     int8_t *output_data,
+                     unsigned int output_capacity_bytes)
+{
+    if (!g_inited)
+    {
+        PRINTF("[NPU][ERR] npu_invoke_init() was not called\r\n");
+        return -1;
+    }
+
+    if (!model_info || !model_info->model_data || !input_data || !output_data)
+    {
+        PRINTF("[NPU][ERR] null pointer\r\n");
+        return -2;
+    }
+
+    memset(g_npu_arena, 0, sizeof(g_npu_arena));
+
+    const tflite::Model *model = tflite::GetModel(model_info->model_data);
+
+    if (model->version() != TFLITE_SCHEMA_VERSION)
+    {
+        PRINTF("[NPU][ERR] schema mismatch: %s model=%d tflm=%d\r\n",
+               model_info->name,
+               model->version(),
+               TFLITE_SCHEMA_VERSION);
+        return -3;
+    }
+
+    tflite::MicroInterpreter interpreter(model,
+                                         g_resolver,
+                                         g_npu_arena,
+                                         NPU_SHARED_ARENA_SAFE_SIZE_BYTES);
+
+    TfLiteStatus alloc_status = interpreter.AllocateTensors();
+
+    if (alloc_status != kTfLiteOk)
+    {
+        PRINTF("[NPU][ERR] AllocateTensors failed: %s\r\n", model_info->name);
+        return -4;
+    }
+
+    TfLiteTensor *input = interpreter.input(0);
+    TfLiteTensor *output = interpreter.output(0);
+
+    PRINTF("\r\n[NPU] model=%s model_size=%u\r\n",
+           model_info->name,
+           model_info->model_size);
+
+    print_tensor_info("NPU_INPUT", input);
+    print_tensor_info("NPU_OUTPUT", output);
+
+    if (model_info->expected_input_bytes != 0 &&
+        input->bytes != model_info->expected_input_bytes)
+    {
+        PRINTF("[NPU][ERR] input bytes mismatch: %s tensor=%u expected=%u\r\n",
+               model_info->name,
+               (unsigned)input->bytes,
+               (unsigned)model_info->expected_input_bytes);
+        return -5;
+    }
+
+    if (model_info->expected_output_bytes != 0 &&
+        output->bytes != model_info->expected_output_bytes)
+    {
+        PRINTF("[NPU][ERR] output bytes mismatch: %s tensor=%u expected=%u\r\n",
+               model_info->name,
+               (unsigned)output->bytes,
+               (unsigned)model_info->expected_output_bytes);
+        return -6;
+    }
+
+    if (output->bytes > output_capacity_bytes)
+    {
+        PRINTF("[NPU][ERR] output buffer too small: %s tensor=%u capacity=%u\r\n",
+               model_info->name,
+               (unsigned)output->bytes,
+               output_capacity_bytes);
+        return -7;
+    }
+
+    print_i8_stats("input_before", input_data, input->bytes);
+
+    memcpy(input->data.int8, input_data, input->bytes);
+
+    TfLiteStatus invoke_status = interpreter.Invoke();
+
+    if (invoke_status != kTfLiteOk)
+    {
+        PRINTF("[NPU][ERR] Invoke failed: %s\r\n", model_info->name);
+        return -8;
+    }
+
+    memcpy(output_data, output->data.int8, output->bytes);
+
+    print_i8_stats("output_after", output_data, output->bytes);
+
+    PRINTF("[NPU][OK] %s arena_used=%u\r\n",
+           model_info->name,
+           (unsigned)interpreter.arena_used_bytes());
+
+    return 0;
+}

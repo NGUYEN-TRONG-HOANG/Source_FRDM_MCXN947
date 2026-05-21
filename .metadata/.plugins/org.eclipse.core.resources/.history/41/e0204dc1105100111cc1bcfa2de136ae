@@ -1,0 +1,25 @@
+#ifndef HYBRID_SUFFIX_H_
+#define HYBRID_SUFFIX_H_
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int hybrid_suffix_init(void);
+
+/*
+ * input:
+ *   s21 = [1,32,40,36] int8, S21_BYTES
+ *
+ * output:
+ *   output_det = [1,16,20,8] int8, DET_OUT_BYTES
+ */
+int hybrid_suffix_run(const int8_t *s21, int8_t *output_det);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

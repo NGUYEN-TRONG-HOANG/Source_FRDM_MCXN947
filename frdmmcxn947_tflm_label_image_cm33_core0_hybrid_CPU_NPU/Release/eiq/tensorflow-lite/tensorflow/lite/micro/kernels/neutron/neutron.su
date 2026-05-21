@@ -1,0 +1,6 @@
+../eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.cpp:146:14:TfLiteStatus tflite::{anonymous}::Eval(TfLiteContext*, TfLiteNode*)	24	static
+../eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.cpp:83:14:TfLiteStatus tflite::{anonymous}::Prepare(TfLiteContext*, TfLiteNode*)	56	static
+../eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.cpp:69:7:void* tflite::{anonymous}::Init(TfLiteContext*, const char*, size_t)	8	static
+../eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.cpp:195:6:void tflite::{anonymous}::Free(TfLiteContext*, void*)	8	static
+../eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.cpp:218:19:TFLMRegistration* tflite::Register_NEUTRON_GRAPH()	24	static
+../eiq/tensorflow-lite/tensorflow/lite/micro/kernels/neutron/neutron.cpp:224:13:const char* tflite::GetString_NEUTRON_GRAPH()	0	static

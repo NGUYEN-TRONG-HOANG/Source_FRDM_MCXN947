@@ -1,0 +1,8 @@
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_frdmmcxn947_Patch_Based_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:49:7:virtual tflite::MicroMutableOpResolver<1>::~MicroMutableOpResolver()	0	static
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_frdmmcxn947_Patch_Based_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:55:27:const TFLMRegistration* tflite::MicroMutableOpResolver<tOpCount>::FindOp(tflite::BuiltinOperator) const [with unsigned int tOpCount = 1]	0	static
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_frdmmcxn947_Patch_Based_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:78:36:TfLiteStatus (* tflite::MicroMutableOpResolver<tOpCount>::GetOpDataParser(tflite::BuiltinOperator) const)(const tflite::Operator*, tflite::ErrorReporter*, tflite::BuiltinDataAllocator*, void**) [with unsigned int tOpCount = 1]	8	static
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_frdmmcxn947_Patch_Based_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:67:27:const TFLMRegistration* tflite::MicroMutableOpResolver<tOpCount>::FindOp(const char*) const [with unsigned int tOpCount = 1]	8	static
+../source/all_npu_fast.cpp:465:43:tflite::MicroMutableOpResolver<1>* get_resolver()	24	static
+../source/all_npu_fast.cpp:579:13:bool invoke_1_with_arena(const npu_model_desc_t*, tensor_fast_t*, tensor_fast_t*, uint8_t*, int32_t, perf_bucket_t)	48	static
+../source/all_npu_fast.cpp:1046:13:bool run_pipeline_once()	112	static
+../source/all_npu_fast.cpp:1109:6:bool run_all_npu_fast_dummy()	88	static

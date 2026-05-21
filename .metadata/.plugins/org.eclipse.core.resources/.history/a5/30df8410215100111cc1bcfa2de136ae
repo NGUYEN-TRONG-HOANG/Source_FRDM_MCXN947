@@ -1,0 +1,169 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_prefix.h"
+#include "hybrid_suffix.h"
+#include "hybrid_profiler.h"
+#include "hybrid_debug.h"
+
+#include "test_image_rgb888.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+#ifndef BENCH_WARMUP_RUNS
+#define BENCH_WARMUP_RUNS 1
+#endif
+
+#ifndef BENCH_RUNS
+#define BENCH_RUNS 10
+#endif
+
+#ifndef BENCH_PRINT_OUTPUT_STATS
+#define BENCH_PRINT_OUTPUT_STATS 1
+#endif
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+static int8_t g_output_det[DET_OUT_BYTES] ALIGN_16;
+
+static int run_full_pipeline_once(void)
+{
+    int ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] prefix failed ret=%d\r\n", ret);
+        return ret;
+    }
+
+    ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] suffix failed ret=%d\r\n", ret);
+        return ret;
+    }
+
+    return 0;
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("FULL PIPELINE IMAGE -> PREFIX -> SUFFIX BENCHMARK\r\n");
+    PRINTF("Flash RGB888 image -> prefix direct I/O -> s21 -> suffix in-place -> output_det\r\n");
+    PRINTF("====================================\r\n");
+
+    PRINTF("[CONFIG] NPU arena bytes : %u\r\n",
+           (unsigned)NPU_SHARED_ARENA_SAFE_SIZE_BYTES);
+    PRINTF("[CONFIG] NPU arena KiB   : %u\r\n",
+           (unsigned)(NPU_SHARED_ARENA_SAFE_SIZE_BYTES / 1024));
+    PRINTF("[CONFIG] s21/workspace B : %u\r\n", (unsigned)S21_BYTES);
+    PRINTF("[CONFIG] output bytes    : %u\r\n", (unsigned)DET_OUT_BYTES);
+    PRINTF("[CONFIG] warmup runs     : %u\r\n", (unsigned)BENCH_WARMUP_RUNS);
+    PRINTF("[CONFIG] bench runs      : %u\r\n", (unsigned)BENCH_RUNS);
+
+    profiler_init();
+
+    int ret = hybrid_suffix_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] hybrid_suffix_init failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * Warm-up. Not counted.
+     */
+    for (int i = 0; i < BENCH_WARMUP_RUNS; ++i)
+    {
+        ret = run_full_pipeline_once();
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] warmup failed ret=%d run=%d\r\n", ret, i);
+            while (1) {}
+        }
+    }
+
+    profiler_reset();
+
+    uint32_t prefix_total_us = 0;
+    uint32_t suffix_total_us = 0;
+    uint32_t full_total_us = 0;
+
+    for (int i = 0; i < BENCH_RUNS; ++i)
+    {
+        uint32_t frame_t0 = profiler_now_cycles();
+
+        uint32_t p0 = profiler_now_cycles();
+        ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+        uint32_t p1 = profiler_now_cycles();
+
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] prefix failed ret=%d run=%d\r\n", ret, i);
+            while (1) {}
+        }
+
+        uint32_t s0 = profiler_now_cycles();
+        ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+        uint32_t s1 = profiler_now_cycles();
+
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] suffix failed ret=%d run=%d\r\n", ret, i);
+            while (1) {}
+        }
+
+        uint32_t frame_t1 = profiler_now_cycles();
+
+        prefix_total_us += profiler_cycles_to_us(p1 - p0);
+        suffix_total_us += profiler_cycles_to_us(s1 - s0);
+        full_total_us += profiler_cycles_to_us(frame_t1 - frame_t0);
+    }
+
+#if BENCH_PRINT_OUTPUT_STATS
+    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+#endif
+
+    profiler_print_summary(BENCH_RUNS, full_total_us);
+
+    PRINTF("\r\n================ BENCH SPLIT ================\r\n");
+    PRINTF("[SPLIT] prefix_total_us      : %u\r\n", (unsigned)prefix_total_us);
+    PRINTF("[SPLIT] prefix_avg_us        : %u\r\n", (unsigned)(prefix_total_us / BENCH_RUNS));
+    PRINTF("[SPLIT] suffix_total_us      : %u\r\n", (unsigned)suffix_total_us);
+    PRINTF("[SPLIT] suffix_avg_us        : %u\r\n", (unsigned)(suffix_total_us / BENCH_RUNS));
+    PRINTF("[SPLIT] full_total_us        : %u\r\n", (unsigned)full_total_us);
+    PRINTF("[SPLIT] full_avg_us          : %u\r\n", (unsigned)(full_total_us / BENCH_RUNS));
+
+    if (full_total_us > 0)
+    {
+        uint32_t fps_x100 = (uint32_t)(((uint64_t)BENCH_RUNS * 100000000ull) /
+                                       (uint64_t)full_total_us);
+
+        PRINTF("[SPLIT] full FPS             : %u.%02u\r\n",
+               (unsigned)(fps_x100 / 100),
+               (unsigned)(fps_x100 % 100));
+    }
+
+    PRINTF("=============================================\r\n");
+
+    PRINTF("[MAIN][OK] FULL PIPELINE BENCHMARK DONE\r\n");
+
+    while (1) {}
+}

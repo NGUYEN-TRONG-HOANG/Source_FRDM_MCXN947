@@ -1,0 +1,110 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_debug.h"
+#include "hybrid_suffix.h"
+#include "hybrid_profiler.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+#define BENCH_WARMUP_RUNS 1
+#define BENCH_RUNS        10
+
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+static int8_t g_output_det[DET_OUT_BYTES] ALIGN_16;
+
+static void fill_dummy_s21(void)
+{
+    memset(g_s21, 0, sizeof(g_s21));
+    memset(g_output_det, 0, sizeof(g_output_det));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("HYBRID SUFFIX PERFORMANCE BENCHMARK\r\n");
+    PRINTF("s21 -> hybrid_suffix_run() -> output_det\r\n");
+    PRINTF("====================================\r\n");
+
+    fill_dummy_s21();
+
+    profiler_init();
+
+    int ret = hybrid_suffix_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] hybrid_suffix_init failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * Warm-up run.
+     */
+    for (int i = 0; i < BENCH_WARMUP_RUNS; ++i)
+    {
+        ret = hybrid_suffix_run(g_s21, g_output_det);
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] warmup hybrid_suffix_run failed ret=%d\r\n", ret);
+            while (1) {}
+        }
+    }
+
+    /*
+     * Actual benchmark.
+     */
+    profiler_reset();
+
+    uint32_t all_t0 = profiler_now_cycles();
+
+    for (int i = 0; i < BENCH_RUNS; ++i)
+    {
+        ret = hybrid_suffix_run(g_s21, g_output_det);
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] bench hybrid_suffix_run failed ret=%d at run=%d\r\n", ret, i);
+            while (1) {}
+        }
+    }
+
+    uint32_t all_t1 = profiler_now_cycles();
+    uint32_t all_us = profiler_cycles_to_us(all_t1 - all_t0);
+
+    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+
+    profiler_print_summary();
+
+    PRINTF("[BENCH] runs          = %u\r\n", (unsigned)BENCH_RUNS);
+    PRINTF("[BENCH] all_us        = %u\r\n", (unsigned)all_us);
+    PRINTF("[BENCH] avg_us        = %u\r\n", (unsigned)(all_us / BENCH_RUNS));
+
+    if (all_us > 0)
+    {
+        uint32_t fps_x100 = (uint32_t)(((uint64_t)BENCH_RUNS * 100000000ull) / all_us);
+        PRINTF("[BENCH] avg FPS       = %u.%02u\r\n",
+               (unsigned)(fps_x100 / 100),
+               (unsigned)(fps_x100 % 100));
+    }
+
+    PRINTF("[MAIN][OK] BENCHMARK DONE\r\n");
+
+    while (1) {}
+}

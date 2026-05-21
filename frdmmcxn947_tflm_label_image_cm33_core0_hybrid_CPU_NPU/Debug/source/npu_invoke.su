@@ -1,0 +1,14 @@
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:55:27:const TFLMRegistration* tflite::MicroMutableOpResolver<tOpCount>::FindOp(tflite::BuiltinOperator) const [with unsigned int tOpCount = 16]	0	static
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:49:7:virtual tflite::MicroMutableOpResolver<16>::~MicroMutableOpResolver()	0	static
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:67:27:const TFLMRegistration* tflite::MicroMutableOpResolver<tOpCount>::FindOp(const char*) const [with unsigned int tOpCount = 16]	16	static
+D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU\eiq\tensorflow-lite/tensorflow/lite/micro/micro_mutable_op_resolver.h:78:36:TfLiteStatus (* tflite::MicroMutableOpResolver<tOpCount>::GetOpDataParser(tflite::BuiltinOperator) const)(const tflite::Operator*, tflite::ErrorReporter*, tflite::BuiltinDataAllocator*, void**) [with unsigned int tOpCount = 16]	8	static
+../source/npu_invoke.cpp:67:13:const void* npu_get_arena_addr()	0	static
+../source/npu_invoke.cpp:72:14:unsigned int npu_get_arena_size()	0	static
+../source/npu_invoke.cpp:77:14:unsigned int npu_get_arena_max_used()	0	static
+../source/npu_invoke.cpp:82:13:const char* npu_get_arena_max_model()	0	static
+../source/npu_invoke.cpp:87:6:void npu_reset_arena_max_used()	0	static
+../source/npu_invoke.cpp:93:6:void npu_print_arena_report()	16	static
+../source/npu_invoke.cpp:183:5:int npu_invoke_init()	56	static
+../source/npu_invoke.cpp:202:5:int invoke_npu_model(const npu_model_t*, const int8_t*, int8_t*, unsigned int)	248	static
+../source/npu_invoke.cpp:362:5:int invoke_npu_model_direct_io(const npu_model_t*, npu_fill_input_cb_t, npu_consume_output_cb_t, void*)	248	static
+../source/npu_invoke.cpp:503:1:cpp)	4	static

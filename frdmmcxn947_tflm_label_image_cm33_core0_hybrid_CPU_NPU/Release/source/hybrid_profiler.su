@@ -1,0 +1,11 @@
+../source/hybrid_profiler.cpp:32:6:void profiler_reset()	0	static
+../source/hybrid_profiler.cpp:20:6:void profiler_init()	0	static
+../source/hybrid_profiler.cpp:43:10:uint32_t profiler_now_cycles()	0	static
+../source/hybrid_profiler.cpp:48:10:uint32_t profiler_cycles_to_us(uint32_t)	8	static
+../source/hybrid_profiler.cpp:60:6:void profiler_add_npu_total(uint32_t)	0	static
+../source/hybrid_profiler.cpp:65:6:void profiler_add_npu_allocate(uint32_t)	0	static
+../source/hybrid_profiler.cpp:70:6:void profiler_add_npu_invoke(uint32_t)	0	static
+../source/hybrid_profiler.cpp:75:6:void profiler_add_cpu_add(uint32_t)	0	static
+../source/hybrid_profiler.cpp:80:6:void profiler_inc_npu_count()	0	static
+../source/hybrid_profiler.cpp:85:6:void profiler_inc_cpu_add_count()	0	static
+../source/hybrid_profiler.cpp:100:6:void profiler_print_summary(uint32_t, uint32_t)	56	static

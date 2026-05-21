@@ -1,0 +1,61 @@
+#include <stdint.h>
+#include <stdbool.h>
+
+#include "fsl_debug_console.h"
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "npu_model_registry.h"
+#include "hybrid_config.h"
+
+static void APP_BoardInit(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+}
+
+int main(void)
+{
+    APP_BoardInit();
+
+    PRINTF("\r\n");
+    PRINTF("====================================================\r\n");
+    PRINTF("FRDM-MCXN947 Patch-based Multiple Person Detection\r\n");
+    PRINTF("Build bring-up: registry only, no CRC reference test\r\n");
+    PRINTF("====================================================\r\n");
+
+    PRINTF("[CONFIG] Full image        : [%d, %d, %d]\r\n", IMG_H, IMG_W, IMG_C);
+    PRINTF("[CONFIG] Prefix input     : [%d, %d, %d]\r\n", PREFIX_IN_H, PREFIX_IN_W, PREFIX_IN_C);
+    PRINTF("[CONFIG] Prefix output    : [%d, %d, %d]\r\n", PREFIX_OUT_H, PREFIX_OUT_W, PREFIX_OUT_C);
+    PRINTF("[CONFIG] S21              : [%d, %d, %d], bytes=%d\r\n", S21_H, S21_W, S21_C, S21_BYTES);
+    PRINTF("[CONFIG] Output det       : [%d, %d, %d], bytes=%d\r\n", OUT_H, OUT_W, OUT_C, OUT_BYTES);
+    PRINTF("[CONFIG] Shared NPU arena : %d bytes\r\n", NPU_SHARED_ARENA_SIZE);
+
+    PRINTF("\r\n[REGISTRY] Prefix model:\r\n");
+    PRINTF("  name = %s\r\n", g_prefix_patch_model.name);
+    PRINTF("  len  = %u bytes\r\n", (unsigned)g_prefix_patch_model.len);
+    PRINTF("  ptr  = 0x%08X\r\n", (unsigned int)g_prefix_patch_model.data);
+
+    PRINTF("\r\n[REGISTRY] Suffix ALL-NPU models:\r\n");
+
+    for (int i = 0; i < 35; ++i)
+    {
+        PRINTF("  [%02d] %-32s len=%u input_count=%d ptr=0x%08X\r\n",
+               i,
+               g_all_npu_suffix_models[i].name,
+               (unsigned)g_all_npu_suffix_models[i].len,
+               g_all_npu_suffix_models[i].input_count,
+               (unsigned int)g_all_npu_suffix_models[i].data);
+    }
+
+    PRINTF("\r\n[MAIN] Registry bring-up finished.\r\n");
+    PRINTF("[MAIN] If this log appears on UART, model headers are linked correctly.\r\n");
+    PRINTF("[MAIN] Next step: add suffix_all_npu_run() invoke test.\r\n");
+
+    while (1)
+    {
+    }
+}

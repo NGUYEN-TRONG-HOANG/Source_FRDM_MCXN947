@@ -1,0 +1,11 @@
+00:14:57 **** Incremental Build of configuration Debug for project frdmmcxn947_tflm_label_image_cm33_core0 - Copy ****
+make -r -j8 all 
+make[1]: Nothing to be done for 'main-build'.
+Performing post-build steps
+arm-none-eabi-size "frdmmcxn947_tflm_label_image_cm33_core0 - Copy.axf"; # arm-none-eabi-objcopy -v -O binary "frdmmcxn947_tflm_label_image_cm33_core0 - Copy.axf" "frdmmcxn947_tflm_label_image_cm33_core0 - Copy.bin" ; # checksum -p MCXN947 -d "frdmmcxn947_tflm_label_image_cm33_core0 - Copy.bin";
+   text	   data	    bss	    dec	    hex	filename
+ 395648	    588	 438312	 834548	  cbbf4	frdmmcxn947_tflm_label_image_cm33_core0 - Copy.axf
+ 
+
+00:14:58 Build Finished. 0 errors, 0 warnings. (took 264ms)
+

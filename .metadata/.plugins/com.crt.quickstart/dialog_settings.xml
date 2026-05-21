@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<section name="Workbench">
+	<section name="ExternalProjectImportWizard">
+		<item key="WizardProjectsImportPage.STORE_COPY_PROJECT_ID" value="true"/>
+		<item key="WizardProjectsImportPage.STORE_ARCHIVE_SELECTED" value="true"/>
+		<item key="WizardProjectsImportPage.STORE_NESTED_PROJECTS" value="false"/>
+		<item key="WizardProjectsImportPage.STORE_CLOSE_CREATED_PROJECTS_ID" value="false"/>
+		<item key="WizardProjectsImportPage.STORE_HIDE_CONFLICTING_PROJECTS_ID" value="false"/>
+		<list key="WizardProjectsImportPage.STORE_DIRECTORIES">
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_person_detection_valid"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0_hybrid_CPU_NPU"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_NPU_full_fastestdet"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1000_Fame"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_prefix_NPU_v1"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix_1_Fame"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_prefix_NPU_v2_re-Allocate_prefix"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_person_detection_v0"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_label_image_cm33_core0 - Copy"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_person_detection_v1"/>
+			<item value="D:\NXP\Project_Workspace\frdmmcxn947_person_detection_old"/>
+		</list>
+		<list key="WizardProjectsImportPage.STORE_ARCHIVES">
+			<item value=""/>
+		</list>
+	</section>
+	<section name="com.crt.quickstart.views.wizards.examples.QSExampleSelectionPage">
+		<item key="dirname" value="D:\NXP\Project_Workspace\frdmmcxn947_tflm_NPU_full_fastestdet"/>
+	</section>
+</section>

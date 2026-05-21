@@ -1,0 +1,148 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "hybrid_suffix.h"
+#include "hybrid_profiler.h"
+#include "hybrid_debug.h"
+#include "hybrid_prefix.h"
+#include "test_image_rgb888.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+#if defined(__GNUC__)
+#define ALIGN_16 __attribute__((aligned(16)))
+#else
+#define ALIGN_16
+#endif
+
+#ifndef BENCH_WARMUP_RUNS
+#define BENCH_WARMUP_RUNS 1
+#endif
+
+#ifndef BENCH_RUNS
+#define BENCH_RUNS 10
+#endif
+
+#ifndef BENCH_PRINT_OUTPUT_STATS
+#define BENCH_PRINT_OUTPUT_STATS 1
+#endif
+
+/*
+ * g_s21 is also the in-place workspace.
+ *
+ * Initial:
+ *   g_s21 = s21 [1,32,40,36]
+ *
+ * During hybrid_suffix_run_inplace():
+ *   g_s21 is overwritten and reused.
+ */
+static int8_t g_s21[S21_BYTES] ALIGN_16;
+static int8_t g_output_det[DET_OUT_BYTES] ALIGN_16;
+
+static void fill_dummy_s21(void)
+{
+    memset(g_s21, 0, sizeof(g_s21));
+    memset(g_output_det, 0, sizeof(g_output_det));
+}
+
+int main(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+
+    PRINTF("\r\n====================================\r\n");
+    PRINTF("HYBRID SUFFIX IN-PLACE RAM BENCHMARK\r\n");
+    PRINTF("s21_workspace -> hybrid_suffix_run_inplace() -> output_det\r\n");
+    PRINTF("====================================\r\n");
+
+    PRINTF("[CONFIG] NPU arena bytes : %u\r\n",
+           (unsigned)NPU_SHARED_ARENA_SAFE_SIZE_BYTES);
+    PRINTF("[CONFIG] NPU arena KiB   : %u\r\n",
+           (unsigned)(NPU_SHARED_ARENA_SAFE_SIZE_BYTES / 1024));
+    PRINTF("[CONFIG] s21/workspace B : %u\r\n", (unsigned)S21_BYTES);
+    PRINTF("[CONFIG] tmp72 bytes     : %u\r\n", (unsigned)TENSOR_16x20x72_BYTES);
+    PRINTF("[CONFIG] output bytes    : %u\r\n", (unsigned)DET_OUT_BYTES);
+    PRINTF("[CONFIG] warmup runs     : %u\r\n", (unsigned)BENCH_WARMUP_RUNS);
+    PRINTF("[CONFIG] bench runs      : %u\r\n", (unsigned)BENCH_RUNS);
+
+    profiler_init();
+
+    int ret = hybrid_suffix_init();
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] hybrid_suffix_init failed ret=%d\r\n", ret);
+        while (1) {}
+    }
+
+    /*
+     * Warm-up.
+     *
+     * hybrid_suffix_run_inplace() destroys g_s21,
+     * so reload dummy s21 before every run.
+     */
+    for (int i = 0; i < BENCH_WARMUP_RUNS; ++i)
+    {
+    ret = hybrid_prefix_run_image_to_s21(test_image_rgb888, g_s21);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] prefix failed ret=%d run=%d\r\n", ret, i);
+        while (1) {}
+    }
+
+    ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+    if (ret != 0)
+    {
+        PRINTF("[MAIN][ERR] suffix failed ret=%d run=%d\r\n", ret, i);
+        while (1) {}
+    }
+    }
+
+    /*
+     * Benchmark.
+     *
+     * To avoid counting dummy input memset as suffix inference time,
+     * timing starts after fill_dummy_s21().
+     */
+    profiler_reset();
+
+    uint32_t all_us = 0;
+
+    for (int i = 0; i < BENCH_RUNS; ++i)
+    {
+        fill_dummy_s21();
+
+        uint32_t t0 = profiler_now_cycles();
+
+        ret = hybrid_suffix_run_inplace(g_s21, g_output_det);
+
+        uint32_t t1 = profiler_now_cycles();
+        all_us += profiler_cycles_to_us(t1 - t0);
+
+        if (ret != 0)
+        {
+            PRINTF("[MAIN][ERR] benchmark failed ret=%d run=%d\r\n",
+                   ret,
+                   i);
+            while (1) {}
+        }
+    }
+
+#if BENCH_PRINT_OUTPUT_STATS
+    print_i8_stats("output_det", g_output_det, DET_OUT_BYTES);
+#endif
+
+    profiler_print_summary(BENCH_RUNS, all_us);
+
+    PRINTF("[MAIN][OK] IN-PLACE RAM BENCHMARK DONE\r\n");
+
+    while (1) {}
+}

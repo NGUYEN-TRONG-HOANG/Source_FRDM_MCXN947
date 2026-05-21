@@ -1,0 +1,43 @@
+#include <stdint.h>
+#include <stdbool.h>
+
+#include "fsl_debug_console.h"
+
+#include "board.h"
+#include "pin_mux.h"
+#include "clock_config.h"
+
+#include "hybrid_config.h"
+#include "all_npu_fast.h"
+
+static void APP_BoardInit(void)
+{
+    BOARD_InitBootPins();
+    BOARD_InitBootClocks();
+    BOARD_InitDebugConsole();
+}
+
+int main(void)
+{
+    APP_BoardInit();
+
+    PRINTF("\r\n");
+    PRINTF("====================================================\r\n");
+    PRINTF("Input: test_image_rgb888.h\r\n");
+    PRINTF("====================================================\r\n");
+
+    bool ok = run_all_npu_fast_dummy();
+
+    if (ok)
+    {
+        PRINTF("[MAIN] FAST IMAGE ALL-NPU PASS\r\n");
+    }
+    else
+    {
+        PRINTF("[MAIN] FAST IMAGE ALL-NPU FAIL\r\n");
+    }
+
+    while (1)
+    {
+    }
+}

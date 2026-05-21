@@ -1,0 +1,2 @@
+../source/all_npu_pipeline_pseudocode.c:23:6:prefix_patch4x4_run	16	static
+../source/all_npu_pipeline_pseudocode.c:34:6:hybrid_suffix_all_npu_run	16	static

@@ -1,0 +1,101 @@
+#include "hybrid_profiler.h"
+
+#include <stdio.h>
+#include "fsl_common.h"
+
+#ifndef PRINTF
+#define PRINTF printf
+#endif
+
+static uint64_t g_npu_total_us = 0;
+static uint64_t g_npu_allocate_us = 0;
+static uint64_t g_npu_invoke_us = 0;
+static uint64_t g_cpu_add_us = 0;
+
+static uint32_t g_npu_count = 0;
+static uint32_t g_cpu_add_count = 0;
+
+void profiler_init(void)
+{
+    /*
+     * Enable DWT cycle counter on Cortex-M33.
+     */
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+    profiler_reset();
+}
+
+void profiler_reset(void)
+{
+    g_npu_total_us = 0;
+    g_npu_allocate_us = 0;
+    g_npu_invoke_us = 0;
+    g_cpu_add_us = 0;
+
+    g_npu_count = 0;
+    g_cpu_add_count = 0;
+}
+
+uint32_t profiler_now_cycles(void)
+{
+    return DWT->CYCCNT;
+}
+
+uint32_t profiler_cycles_to_us(uint32_t cycles)
+{
+    uint32_t hz = SystemCoreClock;
+
+    if (hz == 0)
+    {
+        hz = 150000000u;
+    }
+
+    return (uint32_t)(((uint64_t)cycles * 1000000ull) / (uint64_t)hz);
+}
+
+void profiler_add_npu_total(uint32_t us)
+{
+    g_npu_total_us += (uint64_t)us;
+}
+
+void profiler_add_npu_allocate(uint32_t us)
+{
+    g_npu_allocate_us += (uint64_t)us;
+}
+
+void profiler_add_npu_invoke(uint32_t us)
+{
+    g_npu_invoke_us += (uint64_t)us;
+}
+
+void profiler_add_cpu_add(uint32_t us)
+{
+    g_cpu_add_us += (uint64_t)us;
+}
+
+void profiler_print_summary(void)
+{
+    uint64_t suffix_total_us = g_npu_total_us + g_cpu_add_us;
+
+    PRINTF("\r\n================ PROFILE SUMMARY ================\r\n");
+    PRINTF("[PROFILE] NPU models        : %u\r\n", (unsigned)g_npu_count);
+    PRINTF("[PROFILE] CPU ADD ops       : %u\r\n", (unsigned)g_cpu_add_count);
+
+    PRINTF("[PROFILE] NPU total_us      : %llu\r\n", g_npu_total_us);
+    PRINTF("[PROFILE] NPU allocate_us   : %llu\r\n", g_npu_allocate_us);
+    PRINTF("[PROFILE] NPU invoke_us     : %llu\r\n", g_npu_invoke_us);
+    PRINTF("[PROFILE] CPU ADD total_us  : %llu\r\n", g_cpu_add_us);
+    PRINTF("[PROFILE] suffix_total_us   : %llu\r\n", suffix_total_us);
+
+    if (suffix_total_us > 0)
+    {
+        uint64_t fps_x100 = 100000000ull / suffix_total_us;
+        PRINTF("[PROFILE] suffix FPS        : %llu.%02llu\r\n",
+               fps_x100 / 100,
+               fps_x100 % 100);
+    }
+
+    PRINTF("=================================================\r\n");
+}
